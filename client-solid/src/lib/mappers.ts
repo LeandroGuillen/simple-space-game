@@ -661,6 +661,10 @@ function mapShipDesign(
     name: ship.name,
     beam: ship.weapons?.[0]?.name ?? "",
     missile: ship.missiles?.[0]?.name ?? "",
+    beams: (ship.weapons ?? [])
+      .map((weapon) => (weapon as { name?: string }).name ?? "")
+      .filter(Boolean),
+    missiles: (ship.missiles ?? []).map((missile) => missile.name).filter(Boolean),
     baseSpace: ship.base_space ?? 0,
     drive: mapDrive(ship.drive),
     computer: mapComputer(ship.computer),

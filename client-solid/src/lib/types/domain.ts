@@ -314,6 +314,9 @@ export type FuelCellViewModel = {
 export type ShipDesignViewModel = {
   beam?: string;
   missile?: string;
+  /** Every beam and missile on the design (beam/missile hold only the first). */
+  beams?: string[];
+  missiles?: string[];
   name: string;
   drive: DriveViewModel;
   computer: ComputerViewModel;

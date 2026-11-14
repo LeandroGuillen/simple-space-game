@@ -1,4 +1,9 @@
-import type { BuildingViewModel, PlanetViewModel } from './types/domain';
+import type {
+  BuildingViewModel,
+  PlanetViewModel,
+  PlayerAvailabilityViewModel,
+  ShipDesignViewModel,
+} from './types/domain';
 
 const AUTOBUILD_EXCLUDED_PROJECTS = new Set([
   'Colony Base',
@@ -152,4 +157,78 @@ export function toggleQueuedConstructionProject(
   }
 
   return [...projects, project];
+}
+
+// The only hull the server can currently produce from the construction queue
+// (see shipDesignProductionCost in server/game/ship_design_production.go).
+export const BUILDABLE_SHIP_DESIGN_HULL = 'Frigate';
+
+export type ConstructionShipDesignEntry = {
+  design: ShipDesignViewModel;
+  /** Null when the design can be queued; otherwise why it is disabled. */
+  disabledReason: string | null;
+};
+
+type ShipDesignAvailability = Pick<
+  PlayerAvailabilityViewModel,
+  'hullSizes' | 'drives' | 'armors' | 'computers' | 'fuelCells' | 'shields' | 'beams' | 'missiles'
+>;
+
+// shipDesignDisabledReason mirrors the server's playerCanBuildShipDesign: every
+// weapon and component must be researched and the hull must be producible.
+export function shipDesignDisabledReason(
+  design: ShipDesignViewModel,
+  available: ShipDesignAvailability | null | undefined,
+): string | null {
+  const beams = new Set(available?.beams ?? []);
+  const missiles = new Set(available?.missiles ?? []);
+  const designBeams = design.beams ?? (design.beam ? [design.beam] : []);
+  const designMissiles = design.missiles ?? (design.missile ? [design.missile] : []);
+  for (const beam of designBeams) {
+    if (!beams.has(beam)) return `Beam ${beam} not researched`;
+  }
+  for (const missile of designMissiles) {
+    if (!missiles.has(missile)) return `Missile ${missile} not researched`;
+  }
+  const parts: [string, string, string[] | undefined][] = [
+    ['Hull', design.hullSize.name, available?.hullSizes],
+    ['Drive', design.drive.name, available?.drives],
+    ['Armor', design.armor.name, available?.armors],
+    ['Computer', design.computer.name, available?.computers],
+    ['Fuel cell', design.fuelCell.name, available?.fuelCells],
+    ['Shield', design.shield.name, available?.shields],
+  ];
+  for (const [label, name, researched] of parts) {
+    if (!name) return `${label} missing from design`;
+    if (!(researched ?? []).includes(name)) return `${label} ${name} not researched`;
+  }
+  if (design.hullSize.name !== BUILDABLE_SHIP_DESIGN_HULL) {
+    return `Only ${BUILDABLE_SHIP_DESIGN_HULL} hulls can be built`;
+  }
+  return null;
+}
+
+// listConstructionShipDesigns returns every built-in and player design (no
+// per-hull or slot cap), grouped by hull in first-seen order with built-ins
+// before custom designs, each annotated with why it cannot be queued, if so.
+export function listConstructionShipDesigns(
+  catalogDesigns: ShipDesignViewModel[],
+  playerDesigns: ShipDesignViewModel[],
+  available: ShipDesignAvailability | null | undefined,
+): ConstructionShipDesignEntry[] {
+  const seenNames = new Set<string>();
+  const byHull = new Map<string, ConstructionShipDesignEntry[]>();
+  for (const design of [...catalogDesigns, ...playerDesigns]) {
+    const key = design.name.toLowerCase();
+    if (seenNames.has(key)) continue;
+    seenNames.add(key);
+    const hull = design.hullSize.name;
+    const group = byHull.get(hull) ?? [];
+    group.push({ design, disabledReason: shipDesignDisabledReason(design, available) });
+    byHull.set(hull, group);
+  }
+  const hulls = [...byHull.keys()].sort((a, b) =>
+    a === BUILDABLE_SHIP_DESIGN_HULL ? -1 : b === BUILDABLE_SHIP_DESIGN_HULL ? 1 : 0,
+  );
+  return hulls.flatMap((hull) => byHull.get(hull) ?? []);
 }

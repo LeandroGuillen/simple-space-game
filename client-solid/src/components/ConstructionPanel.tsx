@@ -17,6 +17,7 @@ import type {
 } from "../lib/types/domain";
 import {
   isBuildingApplicableToPlanet,
+  listConstructionShipDesigns,
   toggleQueuedConstructionProject,
   canTerraformPlanet,
   canGaiaTransformPlanet,
@@ -240,54 +241,17 @@ export function ConstructionPanel(props: ConstructionPanelProps) {
           availableBuildingNames().has(project.name),
       ) ?? null,
   );
-  const availableHullSizes = createMemo(
-    () => new Set(currentPlayer()?.available.hullSizes ?? []),
-  );
-  const availableDrives = createMemo(
-    () => new Set(currentPlayer()?.available.drives ?? []),
-  );
-  const availableArmors = createMemo(
-    () => new Set(currentPlayer()?.available.armors ?? []),
-  );
-  const availableComputers = createMemo(
-    () => new Set(currentPlayer()?.available.computers ?? []),
-  );
-  const availableFuelCells = createMemo(
-    () => new Set(currentPlayer()?.available.fuelCells ?? []),
-  );
-  const availableShields = createMemo(
-    () => new Set(currentPlayer()?.available.shields ?? []),
-  );
-  const shipDesigns = createMemo(() => {
-    const designs = [
-      ...(currentPlayer()?.shipDesigns ?? []),
-      ...(state.game?.resources.shipDesignCollection.shipDesigns ?? []),
-    ];
-    const seenHullSizes = new Set<string>();
-    const uniqueByHull: ShipDesignViewModel[] = [];
-    for (const design of designs) {
-      const hullName = design.hullSize.name;
-      if (
-        availableHullSizes().size > 0 &&
-        !availableHullSizes().has(hullName)
-      ) {
-        continue;
-      }
-      if (!seenHullSizes.has(hullName)) {
-        seenHullSizes.add(hullName);
-        uniqueByHull.push(design);
-      }
-      if (uniqueByHull.length >= 6) {
-        break;
-      }
-    }
-    return Array.from({ length: 6 }, (_, index) => uniqueByHull[index] ?? null);
-  });
-  const buildableShipDesigns = createMemo(() =>
-    shipDesigns().filter(
-      (design): design is ShipDesignViewModel =>
-        Boolean(design) && canBuildShipDesign(design),
+  const shipDesigns = createMemo(() =>
+    listConstructionShipDesigns(
+      state.game?.resources.shipDesignCollection.shipDesigns ?? [],
+      currentPlayer()?.shipDesigns ?? [],
+      currentPlayer()?.available,
     ),
+  );
+  const buildableShipDesigns = createMemo(() =>
+    shipDesigns()
+      .filter((entry) => entry.disabledReason === null)
+      .map((entry) => entry.design),
   );
   const shipDesignProjects = createMemo(() =>
     buildableShipDesigns().map((design) => shipDesignProject(design)),
@@ -710,18 +674,6 @@ export function ConstructionPanel(props: ConstructionPanelProps) {
     };
   }
 
-  function canBuildShipDesign(design: ShipDesignViewModel) {
-    return (
-      design.hullSize.name === "Frigate" &&
-      availableHullSizes().has(design.hullSize.name) &&
-      availableDrives().has(design.drive.name) &&
-      availableArmors().has(design.armor.name) &&
-      availableComputers().has(design.computer.name) &&
-      availableFuelCells().has(design.fuelCell.name) &&
-      availableShields().has(design.shield.name)
-    );
-  }
-
   function shipDesignProject(design: ShipDesignViewModel): BuildingViewModel {
     return {
       id: shipDesignProjectId(design.name),
@@ -1103,25 +1055,24 @@ export function ConstructionPanel(props: ConstructionPanelProps) {
                     </section>
                   </Show>
 
-                  <Show when={shipDesigns().some(Boolean)}>
+                  <Show when={shipDesigns().length > 0}>
                     <section class="construction-special-section">
                       <div class="construction-design-slots">
                         <For each={shipDesigns()}>
-                          {(design) => (
+                          {(entry) => (
                             <button
                               type="button"
                               class="construction-design-slot"
                               disabled={
-                                state.isBusy ||
-                                !design ||
-                                !canBuildShipDesign(design)
+                                state.isBusy || entry.disabledReason !== null
                               }
+                              title={entry.disabledReason ?? undefined}
                               onMouseEnter={() => {
-                                if (!design || !canBuildShipDesign(design)) {
+                                if (entry.disabledReason !== null) {
                                   return;
                                 }
                                 const project = projectByName().get(
-                                  design.name.toLowerCase(),
+                                  entry.design.name.toLowerCase(),
                                 );
                                 if (project) {
                                   setHoveredProjectId(project.id);
@@ -1129,21 +1080,22 @@ export function ConstructionPanel(props: ConstructionPanelProps) {
                               }}
                               onMouseLeave={() => setHoveredProjectId(null)}
                               onClick={() => {
-                                if (!design) return;
+                                if (entry.disabledReason !== null) return;
                                 const project = projectByName().get(
-                                  design.name.toLowerCase(),
+                                  entry.design.name.toLowerCase(),
                                 );
                                 if (project) {
                                   handleProjectClick(project);
                                 }
                               }}
                             >
-                              <Show when={design} fallback={<span>Empty</span>}>
-                                {(item) => (
-                                  <>
-                                    <span>{item().name}</span>
-                                    <strong>{item().hullSize.name}</strong>
-                                  </>
+                              <span>{entry.design.name}</span>
+                              <strong>{entry.design.hullSize.name}</strong>
+                              <Show when={entry.disabledReason}>
+                                {(reason) => (
+                                  <small class="construction-design-slot-reason">
+                                    {reason()}
+                                  </small>
                                 )}
                               </Show>
                             </button>
