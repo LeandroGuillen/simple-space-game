@@ -255,7 +255,7 @@ describe('mapGame', () => {
           freighters_used: 1,
           ship_designs: [],
           // Relation 0 is omitted by the server.
-          contacts: [{ player_id: 2, met_turn: 3500.4, star_id: 1, at_war: true, war_since: 3500.5 }],
+          contacts: [{ player_id: 2, met_turn: 3500.4, star_id: 1, relation: -50, at_war: true, war_since: 3500.5, peace_offer_received: true, relation_breakdown: { war: -40, recent_battles: -10 } }],
         },
         {
           id: 2,
@@ -298,7 +298,11 @@ describe('mapGame', () => {
 
     const game = mapGame(apiGame)
     expect(game.players[1]?.name).toBe('Rival')
-    expect(game.players[0]?.contacts).toEqual([{ playerId: 2, metTurn: 3500.4, starId: 1, relation: 0, atWar: true, warSince: 3500.5, peaceTreaty: false }])
+    expect(game.players[0]?.contacts).toEqual([{
+      playerId: 2, metTurn: 3500.4, starId: 1, relation: -50, atWar: true, warSince: 3500.5, peaceTreaty: false,
+      relationBreakdown: { war: -40, recentBattles: -10, peaceTreaty: 0, trade: 0, nonAggression: 0 },
+      peaceOfferSent: false, peaceOfferReceived: true,
+    }])
     expect(game.players[1]?.contacts).toEqual([])
     expect(game.players[1]?.treasury).toBe(0)
     expect(game.players[1]?.researchPoints).toBe(0)

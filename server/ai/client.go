@@ -34,6 +34,7 @@ type VisibleGame struct {
 	PendingColonyBases map[uint][]uint         `json:"pending_colony_bases"`
 	PendingColonyShips map[uint][]uint         `json:"pending_colony_ships"`
 	PendingBattles     []*model.TacticalBattle `json:"pending_battles"`
+	BattleReports      []*model.BattleReport   `json:"battle_reports,omitempty"`
 	TurnStatus         TurnStatus              `json:"turn_status"`
 	Resources          *VisibleResources       `json:"resources,omitempty"`
 

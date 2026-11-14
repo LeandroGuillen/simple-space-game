@@ -1231,6 +1231,9 @@ func TestCommandsFieldsHaveSubmitTimeValidators(t *testing.T) {
 		"MutateRace":           true,
 		"DesignShip":           true,
 		"DeclareWar":           true, // validateDeclareWarCommands
+		"OfferPeace":           true, // validatePeaceCommands
+		"AcceptPeace":          true, // validatePeaceCommands
+		"RejectPeace":          true, // validatePeaceCommands
 	}
 	rt := reflect.TypeOf(model.Commands{})
 	require.Equal(t, reflect.Struct, rt.Kind())

@@ -399,6 +399,9 @@ func (g *Game) validatePlayerCommands(playerID uint, commands Commands) error {
 	if err := g.validateDeclareWarCommands(player, commands.DeclareWar); err != nil {
 		return err
 	}
+	if err := g.validatePeaceCommands(player, commands); err != nil {
+		return err
+	}
 
 	// Validate fleet move commands
 	if err := g.validateFleetMoveCommands(playerID, commands.FleetMove); err != nil {
@@ -693,9 +696,14 @@ func (g *Game) advanceTurnApplying(submissions map[uint]Commands) error {
 	g.resolveFirstContacts()
 	g.resolveStarBattles()
 	g.resolveGroundInvasions()
+	// Peace resolves after this turn's declarations, fights and invasions, so
+	// war declared this turn wins over a same-turn peace.
+	g.resolvePeace(submissions, playerIDs)
 	g.advancePopulationTransfers(existingPopulationTransfers)
 	g.HydrateCommandPoints()
 	g.evaluateConquest()
+	g.clearStalePeaceOffers()
+	g.updateRelations()
 	now := time.Now().UTC()
 	g.LastTurnAt = &now
 	g.TurnSubmissions = make(map[uint]Commands)

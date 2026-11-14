@@ -308,6 +308,15 @@ function mapPlayer(player: ApiPlayer): PlayerViewModel {
       atWar: contact.at_war ?? false,
       warSince: contact.war_since ?? 0,
       peaceTreaty: contact.peace_treaty ?? false,
+      relationBreakdown: {
+        war: contact.relation_breakdown?.war ?? 0,
+        recentBattles: contact.relation_breakdown?.recent_battles ?? 0,
+        peaceTreaty: contact.relation_breakdown?.peace_treaty ?? 0,
+        trade: contact.relation_breakdown?.trade ?? 0,
+        nonAggression: contact.relation_breakdown?.non_aggression ?? 0,
+      },
+      peaceOfferSent: contact.peace_offer_sent ?? false,
+      peaceOfferReceived: contact.peace_offer_received ?? false,
     })),
   };
 }

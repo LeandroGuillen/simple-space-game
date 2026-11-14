@@ -5,7 +5,8 @@ import { ApiClient, parseGameUpdate } from '../lib/api';
 import { mapGame, mapPlayerColorOptions } from '../lib/mappers';
 import type { ApiGameListItem, ApiTurnResponse, NewGameOptions } from '../lib/types/api';
 import type { BuildingViewModel, GameViewModel, PlayerColorOptions, ShipDesignForm } from '../lib/types/domain';
-import type { ArtificialPlanetCommand, ColonizeCommand, FleetMoveCommand, InvadeCommand, MovePopulationCommand, PendingCommands, SelectResearchCommand, TransferPopulationCommand, TurnCommands } from '../lib/types/commands';
+import type { ArtificialPlanetCommand, ColonizeCommand, FleetMoveCommand, InvadeCommand, MovePopulationCommand, PeaceOrderKind, PendingCommands, SelectResearchCommand, TransferPopulationCommand, TurnCommands } from '../lib/types/commands';
+import { PEACE_ORDER_KINDS } from '../lib/diplomacy';
 import type { ApiTacticalBattle, BattleActionRequest } from '../lib/types/battle';
 import {
   clearSessionLastSetupServerUrl,
@@ -115,6 +116,9 @@ type AppContextValue = {
   /** Queues a declaration of war on a contacted empire for this turn. */
   declareWar: (playerId: number) => void;
   cancelDeclareWar: (playerId: number) => void;
+  /** Queues (or with "cancel", unqueues) a peace order for this turn. */
+  queuePeaceOrder: (kind: PeaceOrderKind, playerId: number) => void;
+  cancelPeaceOrder: (playerId: number) => void;
   beginInvasion: (fleetId: number, planetId: number) => void;
   cancelInvasion: (fleetId: number) => void;
   beginColonyShipColonization: (fleetId: number) => void;
@@ -187,6 +191,9 @@ export function AppProvider(props: ParentProps) {
     mutateRace: undefined,
     setTaxRate: undefined,
     declareWar: [],
+    offerPeace: [],
+    acceptPeace: [],
+    rejectPeace: [],
   });
 
   const bootstrap = readBootstrapSession();
@@ -669,6 +676,28 @@ export function AppProvider(props: ParentProps) {
     }
     setState('pendingCommands', 'declareWar', (commands) => (commands ?? []).filter((command) => command.player_id !== playerId));
     setState('info', 'Declaration of war cancelled');
+  }
+
+  const peaceOrderMessages: Record<PeaceOrderKind, string> = {
+    offerPeace: 'Peace offer queued for next turn',
+    acceptPeace: 'Peace acceptance queued for next turn',
+    rejectPeace: 'Peace rejection queued for next turn',
+  };
+
+  /** One peace order per empire per turn: queuing replaces any other. */
+  function queuePeaceOrder(kind: PeaceOrderKind, playerId: number) {
+    for (const other of PEACE_ORDER_KINDS) {
+      setState('pendingCommands', other, (commands) => (commands ?? []).filter((command) => command.player_id !== playerId));
+    }
+    setState('pendingCommands', kind, (commands) => [...(commands ?? []), { player_id: playerId }]);
+    setState('info', peaceOrderMessages[kind]);
+  }
+
+  function cancelPeaceOrder(playerId: number) {
+    for (const kind of PEACE_ORDER_KINDS) {
+      setState('pendingCommands', kind, (commands) => (commands ?? []).filter((command) => command.player_id !== playerId));
+    }
+    setState('info', 'Peace order cancelled');
   }
 
   function cancelInvasion(fleetId: number) {
@@ -1202,6 +1231,8 @@ export function AppProvider(props: ParentProps) {
     addInvadeCommand,
     declareWar,
     cancelDeclareWar,
+    queuePeaceOrder,
+    cancelPeaceOrder,
     beginInvasion,
     cancelInvasion,
     beginColonyShipColonization,
@@ -1288,6 +1319,15 @@ export function toTurnCommands(commands: PendingCommands, game: GameViewModel | 
 
   if ((commands.declareWar ?? []).length > 0) {
     turnCommands.declare_war = (commands.declareWar ?? []).map((cmd) => ({ player_id: cmd.player_id }));
+  }
+  if ((commands.offerPeace ?? []).length > 0) {
+    turnCommands.offer_peace = (commands.offerPeace ?? []).map((cmd) => ({ player_id: cmd.player_id }));
+  }
+  if ((commands.acceptPeace ?? []).length > 0) {
+    turnCommands.accept_peace = (commands.acceptPeace ?? []).map((cmd) => ({ player_id: cmd.player_id }));
+  }
+  if ((commands.rejectPeace ?? []).length > 0) {
+    turnCommands.reject_peace = (commands.rejectPeace ?? []).map((cmd) => ({ player_id: cmd.player_id }));
   }
 
   if (commands.setTaxRate) {

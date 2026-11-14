@@ -1,11 +1,11 @@
 import { createMemo } from "solid-js";
 
 import { DiplomacyContacts } from "../components/DiplomacyContacts";
-import { diplomacyContacts } from "../lib/diplomacy";
+import { diplomacyContacts, queuedPeaceOrder } from "../lib/diplomacy";
 import { useAppContext } from "../state/app-context";
 
 export function DiplomacyPage() {
-  const { state, declareWar, cancelDeclareWar } = useAppContext();
+  const { state, declareWar, cancelDeclareWar, queuePeaceOrder, cancelPeaceOrder } = useAppContext();
   const queuedWarIds = createMemo(() => (state.pendingCommands.declareWar ?? []).map((command) => command.player_id));
   const rows = createMemo(() => diplomacyContacts(state.game, state.session.playerId));
 
@@ -23,6 +23,9 @@ export function DiplomacyPage() {
           queuedWarIds={queuedWarIds()}
           onDeclareWar={declareWar}
           onCancelDeclareWar={cancelDeclareWar}
+          queuedPeace={(playerId) => queuedPeaceOrder(state.pendingCommands, playerId)}
+          onPeaceOrder={queuePeaceOrder}
+          onCancelPeaceOrder={cancelPeaceOrder}
         />
       </section>
     </section>

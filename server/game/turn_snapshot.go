@@ -391,6 +391,9 @@ func copyCommands(cmds model.Commands) model.Commands {
 			out.DeclareWar[i] = &cp
 		}
 	}
+	out.OfferPeace = copyCommandList(cmds.OfferPeace)
+	out.AcceptPeace = copyCommandList(cmds.AcceptPeace)
+	out.RejectPeace = copyCommandList(cmds.RejectPeace)
 	if cmds.DesignShip != nil {
 		cp := *cmds.DesignShip
 		out.DesignShip = &cp
@@ -399,6 +402,23 @@ func copyCommands(cmds model.Commands) model.Commands {
 		cp := *cmds.MutateRace
 		cp.TraitIDs = cloneSlice(cmds.MutateRace.TraitIDs)
 		out.MutateRace = &cp
+	}
+	return out
+}
+
+// copyCommandList deep-copies a list of flat command structs, keeping nil
+// lists and nil entries as they are.
+func copyCommandList[T any](commands []*T) []*T {
+	if commands == nil {
+		return nil
+	}
+	out := make([]*T, len(commands))
+	for i, c := range commands {
+		if c == nil {
+			continue
+		}
+		cp := *c
+		out[i] = &cp
 	}
 	return out
 }

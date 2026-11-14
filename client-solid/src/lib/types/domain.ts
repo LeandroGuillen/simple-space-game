@@ -158,6 +158,19 @@ export type ContactViewModel = {
   atWar: boolean;
   warSince: number;
   peaceTreaty: boolean;
+  relationBreakdown?: RelationBreakdown;
+  /** The viewer's peace offer to this empire awaits an answer. */
+  peaceOfferSent?: boolean;
+  /** This empire offered the viewer peace: accept or reject it. */
+  peaceOfferReceived?: boolean;
+};
+
+export type RelationBreakdown = {
+  war: number;
+  recentBattles: number;
+  peaceTreaty: number;
+  trade: number;
+  nonAggression: number;
 };
 
 export type PlayerViewModel = {

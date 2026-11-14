@@ -56,21 +56,28 @@ func atWar(player *Player, otherID uint) bool {
 // warTarget checks that player may be at war with targetID: the target must be
 // a contacted, existing, non-eliminated empire.
 func (g *Game) warTarget(player *Player, targetID uint) (*Player, error) {
+	return g.diplomacyTarget(player, targetID, "declare war on")
+}
+
+// diplomacyTarget checks that targetID is a contacted (both ways), existing,
+// non-eliminated empire other than player. action words the error, for
+// example "declare war on" or "offer peace to".
+func (g *Game) diplomacyTarget(player *Player, targetID uint, action string) (*Player, error) {
 	if targetID == 0 || targetID == player.ID {
-		return nil, fmt.Errorf("cannot declare war on player %d", targetID)
+		return nil, fmt.Errorf("cannot %s player %d", action, targetID)
 	}
 	if !hasContact(player, targetID) {
-		return nil, fmt.Errorf("cannot declare war on an empire you have not met")
+		return nil, fmt.Errorf("cannot %s an empire you have not met", action)
 	}
 	target, err := g.getPlayer(targetID)
 	if err != nil || target == nil {
-		return nil, fmt.Errorf("cannot declare war on unknown player %d", targetID)
+		return nil, fmt.Errorf("cannot %s unknown player %d", action, targetID)
 	}
 	if !hasContact(target, player.ID) {
-		return nil, fmt.Errorf("cannot declare war on an empire you have not met")
+		return nil, fmt.Errorf("cannot %s an empire you have not met", action)
 	}
 	if target.Eliminated {
-		return nil, fmt.Errorf("cannot declare war on an eliminated empire")
+		return nil, fmt.Errorf("cannot %s an eliminated empire", action)
 	}
 	return target, nil
 }
@@ -146,16 +153,19 @@ func (g *Game) resolveWarDeclarations(submissions map[uint]Commands, playerIDs [
 		mutual := declared[key][a.ID] && declared[key][b.ID]
 		for _, side := range [][2]*Player{{a, b}, {b, a}} {
 			self, other := side[0], side[1]
-			var text string
+			event := TurnEvent{Owner: self.ID, Kind: TurnEventDeclaredWar, OtherID: other.ID}
 			switch {
 			case mutual:
-				text = fmt.Sprintf("War with %s: both empires declared war", other.Name)
+				event.Cause = WarCauseMutual
+				event.Text = fmt.Sprintf("War with %s: both empires declared war", other.Name)
 			case declared[key][self.ID]:
-				text = fmt.Sprintf("You declared war on %s", other.Name)
+				event.Cause, event.ActorID = WarCauseDeclared, self.ID
+				event.Text = fmt.Sprintf("You declared war on %s", other.Name)
 			default:
-				text = fmt.Sprintf("%s declared war on you", other.Name)
+				event.Cause, event.ActorID = WarCauseDeclared, other.ID
+				event.Text = fmt.Sprintf("%s declared war on you", other.Name)
 			}
-			g.recordTurnEvent(TurnEvent{Owner: self.ID, Kind: TurnEventDeclaredWar, Text: text})
+			g.recordTurnEvent(event)
 		}
 	}
 	return nil
@@ -169,12 +179,13 @@ func (g *Game) startWar(a, b *Player) {
 		contact.AtWar = true
 		contact.WarSince = g.CurrentTurn
 		contact.PeaceTreaty = false
+		clearPeaceOffer(contact)
 	}
 }
 
 // peaceTreatyBetween reports whether a peace treaty is in effect between the
 // two empires (on either side's record). While it is, no battles or
-// invasions happen between them. Slice 4 (Offer Peace) only has to set
+// invasions happen between them. Accepted peace (makePeace) sets
 // Contact.PeaceTreaty on both sides; declaring war clears it.
 func (g *Game) peaceTreatyBetween(aID, bID uint) bool {
 	a, _ := g.getPlayer(aID)
@@ -207,7 +218,14 @@ func (g *Game) autoDeclareWar(aID, bID, starID uint, text func(self, other *Play
 	}
 	g.startWar(a, b)
 	for _, side := range [][2]*Player{{a, b}, {b, a}} {
-		g.recordTurnEvent(TurnEvent{Owner: side[0].ID, Kind: TurnEventDeclaredWar, Text: text(side[0], side[1]), StarID: starID})
+		g.recordTurnEvent(TurnEvent{
+			Owner:   side[0].ID,
+			Kind:    TurnEventDeclaredWar,
+			Text:    text(side[0], side[1]),
+			StarID:  starID,
+			OtherID: side[1].ID,
+			Cause:   WarCauseAutomatic,
+		})
 	}
 }
 
@@ -282,8 +300,9 @@ func (g *Game) declareWarForBattle(starID uint, fleets []*Fleet) {
 	}
 }
 
-// endWarsWith ends every war involving playerID (for example when that
-// empire is eliminated). Contacts themselves are kept.
+// endWarsWith ends every war, peace treaty and pending peace offer involving
+// playerID (for example when that empire is eliminated). Contacts themselves
+// are kept.
 func (g *Game) endWarsWith(playerID uint) {
 	for _, player := range g.Players {
 		if player == nil {
@@ -294,6 +313,8 @@ func (g *Game) endWarsWith(playerID uint) {
 			if player.ID == playerID || contact.PlayerID == playerID {
 				contact.AtWar = false
 				contact.WarSince = 0
+				contact.PeaceTreaty = false
+				clearPeaceOffer(contact)
 			}
 		}
 	}

@@ -1,12 +1,23 @@
 import type { ApiTurnEvent } from "./types/api";
 
+/** Turn-event kinds shown under Diplomacy and linked to the Diplomacy screen. */
+const DIPLOMACY_EVENT_KINDS = [
+  "first_contact",
+  "declared_war",
+  "declare_war_failed",
+  "peace_offered",
+  "peace_treaty",
+  "peace_rejected",
+  "peace_failed",
+];
+
 const CATEGORIES: { label: string; kinds: string[] }[] = [
   { label: "Population", kinds: ["population", "starvation", "colony"] },
   { label: "Construction", kinds: ["building", "ship", "production_blocked"] },
   { label: "Research", kinds: ["research"] },
   { label: "Fleets & combat", kinds: ["arrival", "battle"] },
   { label: "Invasions", kinds: ["invasion"] },
-  { label: "Diplomacy", kinds: ["first_contact", "declared_war", "declare_war_failed"] },
+  { label: "Diplomacy", kinds: DIPLOMACY_EVENT_KINDS },
 ];
 
 export type TurnEventGroup = { label: string; events: ApiTurnEvent[] };
@@ -25,7 +36,7 @@ export function groupTurnEvents(events: ApiTurnEvent[]): TurnEventGroup[] {
 export function turnEventHref(event: ApiTurnEvent): string {
   if (event.kind === "research") return "/technology";
   if (event.kind === "invasion") return "/fleets";
-  if (event.kind === "first_contact" || event.kind === "declared_war" || event.kind === "declare_war_failed") return "/diplomacy";
+  if (DIPLOMACY_EVENT_KINDS.includes(event.kind)) return "/diplomacy";
   if (event.planet_id && event.star_id) return `/stars/${event.star_id}/planets/${event.planet_id}`;
   if (event.star_id) return `/galaxy?star=${event.star_id}`;
   return "/galaxy";

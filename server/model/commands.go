@@ -58,6 +58,19 @@ type DeclareWarCommand struct {
 	PlayerID uint `json:"player_id"`
 }
 
+// OfferPeaceCommand offers peace to an empire the player is at war with. It
+// resolves with the turn: an AI empire answers at once, a human empire gets a
+// pending offer to accept or reject on a later turn.
+type OfferPeaceCommand struct {
+	PlayerID uint `json:"player_id"`
+}
+
+// AnswerPeaceCommand accepts or rejects (depending on the list it is in) the
+// pending peace offer PlayerID made to the player.
+type AnswerPeaceCommand struct {
+	PlayerID uint `json:"player_id"`
+}
+
 type SetTaxRateCommand struct {
 	Rate float64 `json:"rate"`
 }
@@ -79,6 +92,9 @@ type Commands struct {
 	MutateRace           *MutateRaceCommand           `json:"mutate_race,omitempty"`
 	DesignShip           *DesignShipCommand           `json:"design_ship,omitempty"`
 	DeclareWar           []*DeclareWarCommand         `json:"declare_war,omitempty"`
+	OfferPeace           []*OfferPeaceCommand         `json:"offer_peace,omitempty"`
+	AcceptPeace          []*AnswerPeaceCommand        `json:"accept_peace,omitempty"`
+	RejectPeace          []*AnswerPeaceCommand        `json:"reject_peace,omitempty"`
 }
 
 type MutateRaceCommand struct {

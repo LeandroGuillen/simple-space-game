@@ -454,7 +454,7 @@ export function AppShell(props: RouteSectionProps) {
     }
     observedReportTurn = game.currentTurn; observedReportCount = events.length;
   });
-  const diplomacyUpdateCount = createMemo(() => diplomacyBadgeCount(state.game?.turnEvents, state.session.playerId));
+  const diplomacyUpdateCount = createMemo(() => diplomacyBadgeCount(state.game?.turnEvents, state.session.playerId, state.game));
   const idleFleetCount = createMemo(() => fleetRoster(state.game, currentPlayer(), state.pendingCommands, state.pendingColonyShipFleets).filter((row) => row.status === "Idle").length);
   const gameOver = createMemo(() => state.game?.status === "finished" || !!currentPlayer()?.eliminated);
 

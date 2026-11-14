@@ -69,6 +69,9 @@ func ValidateLoadedGame(g *Game, resources *ResourceManager) error {
 	if err := validateWarsSymmetric(g.Players); err != nil {
 		return err
 	}
+	if err := validatePeaceOffersSymmetric(g.Players); err != nil {
+		return err
+	}
 
 	if g.Status != "" && g.Status != "active" && g.Status != "finished" {
 		return fmt.Errorf("invalid game status %q", g.Status)

@@ -85,3 +85,16 @@
     color: var(--danger);
     font-weight: 600;
 }
+
+.relation-breakdown {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.8rem;
+    color: var(--text-mute);
+    white-space: nowrap;
+}
+
+.diplomacy-offer {
+    font-weight: 600;
+}

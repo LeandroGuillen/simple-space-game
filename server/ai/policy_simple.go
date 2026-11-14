@@ -32,6 +32,7 @@ func (SimplePolicy) Decide(snapshot *VisibleGame, playerID uint) Decision {
 	d.Notes = append(d.Notes, fmt.Sprintf("turn %.0f: %d owned planet(s), %d fleet(s)", snapshot.CurrentTurn, len(planets), len(myFleets(snapshot, playerID))))
 
 	pickResearch(snapshot, me, &d)
+	planPeace(snapshot, me, &d)
 	balanceLabor(me, planets, &d)
 	resolvePendingColonies(snapshot, playerID, &d)
 	issueInvasionsAtEnemyPlanets(snapshot, playerID, &d)

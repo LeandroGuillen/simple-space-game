@@ -1,5 +1,13 @@
 import type { ApiTurnEvent } from "./types/api";
-import type { GameViewModel } from "./types/domain";
+import type { PeaceOrderKind, PendingCommands } from "./types/commands";
+import type { GameViewModel, RelationBreakdown } from "./types/domain";
+
+export const PEACE_ORDER_KINDS: readonly PeaceOrderKind[] = ["offerPeace", "acceptPeace", "rejectPeace"];
+
+/** The peace order queued this turn for an empire, if any. */
+export function queuedPeaceOrder(commands: Partial<PendingCommands>, playerId: number): PeaceOrderKind | null {
+  return PEACE_ORDER_KINDS.find((kind) => (commands[kind] ?? []).some((command) => command.player_id === playerId)) ?? null;
+}
 
 export const FIRST_CONTACT_EVENT = "first_contact";
 export const DECLARED_WAR_EVENT = "declared_war";
@@ -9,7 +17,14 @@ export const DECLARE_WAR_FAILED_EVENT = "declare_war_failed";
 /** Label for an empire the viewer has not met (never its real name or id). */
 export const UNKNOWN_EMPIRE = "Unknown empire";
 
-export type DiplomacyStatus = "At war" | "Peace" | "Eliminated";
+/**
+ * Truthful contact status: "No treaty" (the default: met, no treaty, not at
+ * war), "Peace treaty" (an accepted treaty), "At war" or "Eliminated".
+ */
+export type DiplomacyStatus = "No treaty" | "Peace treaty" | "At war" | "Eliminated";
+
+/** One line of the relation breakdown shown on a Diplomacy row. */
+export type RelationModifierRow = { label: string; value: number };
 
 export type DiplomacyContactRow = {
   playerId: number;
@@ -19,8 +34,14 @@ export type DiplomacyContactRow = {
   government: string;
   eliminated: boolean;
   atWar: boolean;
+  peaceTreaty: boolean;
+  /** The viewer's peace offer to this empire awaits their answer. */
+  peaceOfferSent: boolean;
+  /** This empire offered the viewer peace: Accept or Reject it. */
+  peaceOfferReceived: boolean;
   status: DiplomacyStatus;
   relation: number;
+  relationBreakdown: RelationModifierRow[];
   metTurn: number;
   starId: number;
   starName: string;
@@ -38,6 +59,8 @@ export function diplomacyContacts(game: GameViewModel | null | undefined, player
     const rival = game.players.find((player) => player.id === contact.playerId);
     const eliminated = rival?.eliminated ?? false;
     const atWar = !eliminated && (contact.atWar ?? false);
+    const peaceTreaty = !eliminated && !atWar && (contact.peaceTreaty ?? false);
+    const pending = !eliminated && atWar;
     return {
       playerId: contact.playerId,
       name: rival?.name || UNKNOWN_EMPIRE,
@@ -46,8 +69,12 @@ export function diplomacyContacts(game: GameViewModel | null | undefined, player
       government: rival?.raceGovernment ?? "Unknown",
       eliminated,
       atWar,
-      status: eliminated ? "Eliminated" : atWar ? "At war" : "Peace",
+      peaceTreaty,
+      peaceOfferSent: pending && (contact.peaceOfferSent ?? false),
+      peaceOfferReceived: pending && (contact.peaceOfferReceived ?? false),
+      status: eliminated ? "Eliminated" : atWar ? "At war" : peaceTreaty ? "Peace treaty" : "No treaty",
       relation: contact.relation ?? 0,
+      relationBreakdown: relationModifiers(contact.relationBreakdown),
       metTurn: contact.metTurn,
       starId: contact.starId,
       starName: (contact.starId && starNames.get(contact.starId)) || "",
@@ -61,6 +88,47 @@ export function diplomacyContacts(game: GameViewModel | null | undefined, player
  */
 export function canDeclareWar(row: DiplomacyContactRow, queuedPlayerIds: readonly number[]): boolean {
   return !row.eliminated && !row.atWar && !queuedPlayerIds.includes(row.playerId);
+}
+
+/**
+ * Relation modifiers, in a fixed order: war -40, -10 per battle between the
+ * empires in the last 5 turns, peace treaty +10. Trade (+15) and
+ * non-aggression (+10) treaties are not available, so they always show 0.
+ */
+export function relationModifiers(breakdown: Partial<RelationBreakdown> | null | undefined): RelationModifierRow[] {
+  return [
+    { label: "War", value: breakdown?.war ?? 0 },
+    { label: "Recent battles", value: breakdown?.recentBattles ?? 0 },
+    { label: "Peace treaty", value: breakdown?.peaceTreaty ?? 0 },
+    { label: "Trade treaty", value: breakdown?.trade ?? 0 },
+    { label: "Non-aggression pact", value: breakdown?.nonAggression ?? 0 },
+  ];
+}
+
+/** Signed display of a relation value ("+10", "-40", "0"). */
+export function formatRelation(value: number): string {
+  return value > 0 ? `+${value}` : `${value}`;
+}
+
+/**
+ * Whether the viewer can queue Offer Peace to this contact: at war, not
+ * eliminated, no offer pending either way and not already queued this turn.
+ * (Being at war implies there is no peace treaty.)
+ */
+export function canOfferPeace(row: DiplomacyContactRow, queuedPlayerIds: readonly number[]): boolean {
+  return (
+    !row.eliminated &&
+    row.atWar &&
+    !row.peaceTreaty &&
+    !row.peaceOfferSent &&
+    !row.peaceOfferReceived &&
+    !queuedPlayerIds.includes(row.playerId)
+  );
+}
+
+/** Empires with a pending peace offer to the viewer, awaiting Accept or Reject. */
+export function incomingPeaceOffers(game: GameViewModel | null | undefined, playerId: number): number {
+  return diplomacyContacts(game, playerId).filter((row) => row.peaceOfferReceived).length;
 }
 
 /**
@@ -114,18 +182,42 @@ export function newContactsThisTurn(events: ApiTurnEvent[] | null | undefined, p
 }
 
 /**
- * Number of declarations of war against the viewer in the most recently
- * resolved turn: "X declared war on you", mutual declarations and wars
- * declared automatically when a fight or invasion started. The viewer's own
- * "You declared war on …" is not counted.
+ * Whether a declared_war event tells the viewer that war was declared on
+ * them: another empire declared, both declared (mutual), or a fight or
+ * invasion declared it automatically. Decided from the structured cause and
+ * actor_id only (never the report text); events without a cause (older
+ * saves) do not count.
  */
-export function incomingWarDeclarationsThisTurn(events: ApiTurnEvent[] | null | undefined, playerId: number): number {
-  return (events ?? []).filter(
-    (event) => event.owner === playerId && event.kind === DECLARED_WAR_EVENT && !event.text.startsWith("You declared war on "),
-  ).length;
+export function isIncomingWarDeclaration(event: ApiTurnEvent, playerId: number): boolean {
+  if (event.owner !== playerId || event.kind !== DECLARED_WAR_EVENT) return false;
+  switch (event.cause) {
+    case "mutual":
+    case "automatic":
+      return true;
+    case "declared":
+      return Boolean(event.actor_id) && event.actor_id !== playerId;
+    default:
+      return false;
+  }
 }
 
-/** Diplomacy nav badge: new contacts plus incoming declarations of war this turn. */
-export function diplomacyBadgeCount(events: ApiTurnEvent[] | null | undefined, playerId: number): number {
-  return newContactsThisTurn(events, playerId) + incomingWarDeclarationsThisTurn(events, playerId);
+/**
+ * Number of declarations of war against the viewer in the most recently
+ * resolved turn (see isIncomingWarDeclaration). The viewer's own declaration
+ * is not counted.
+ */
+export function incomingWarDeclarationsThisTurn(events: ApiTurnEvent[] | null | undefined, playerId: number): number {
+  return (events ?? []).filter((event) => isIncomingWarDeclaration(event, playerId)).length;
+}
+
+/**
+ * Diplomacy nav badge: new contacts and incoming declarations of war this
+ * turn, plus incoming peace offers still waiting for an answer.
+ */
+export function diplomacyBadgeCount(
+  events: ApiTurnEvent[] | null | undefined,
+  playerId: number,
+  game?: GameViewModel | null,
+): number {
+  return newContactsThisTurn(events, playerId) + incomingWarDeclarationsThisTurn(events, playerId) + incomingPeaceOffers(game, playerId);
 }

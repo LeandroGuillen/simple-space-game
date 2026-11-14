@@ -485,6 +485,21 @@ export type ApiContact = {
    * invasions until war is declared again. Omitted means no treaty.
    */
   peace_treaty?: boolean;
+  /** Relation modifiers behind relation; omitted (or a missing key) means 0. */
+  relation_breakdown?: ApiRelationBreakdown;
+  /** This player's peace offer to player_id awaits their answer. */
+  peace_offer_sent?: boolean;
+  /** player_id offered peace to this player: accept or reject it. */
+  peace_offer_received?: boolean;
+  peace_offer_turn?: number;
+};
+
+export type ApiRelationBreakdown = {
+  war?: number;
+  recent_battles?: number;
+  peace_treaty?: number;
+  trade?: number;
+  non_aggression?: number;
 };
 
 export type ApiPlayer = {
@@ -605,7 +620,23 @@ export type ApiTransferLossNotice = {
   population_lost: number;
 };
 
-export type ApiTurnEvent = { owner: number; kind: string; text: string; planet_id?: number; star_id?: number; fleet_id?: number };
+export type ApiTurnEvent = {
+  owner: number;
+  kind: string;
+  text: string;
+  planet_id?: number;
+  star_id?: number;
+  fleet_id?: number;
+  /** The other empire a diplomacy event is about. */
+  other_id?: number;
+  /** declared_war with cause "declared": the empire that declared war. */
+  actor_id?: number;
+  /** declared_war: how the war started. Omitted in older saves. */
+  cause?: ApiWarCause;
+};
+
+/** "declared": actor_id declared war; "mutual": both declared the same turn; "automatic": a fight or invasion. */
+export type ApiWarCause = "declared" | "mutual" | "automatic";
 
 export type ApiGame = {
   galaxy: ApiGalaxy;

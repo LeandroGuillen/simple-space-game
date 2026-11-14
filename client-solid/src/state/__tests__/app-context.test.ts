@@ -63,6 +63,20 @@ describe("toTurnCommands", () => {
     expect((toTurnCommands(pendingCommands(), gameWithFleets([])) as Record<string, unknown>).declare_war).toBeUndefined();
   });
 
+  it("sends queued peace orders as offer_peace, accept_peace and reject_peace", () => {
+    const commands = toTurnCommands(
+      { ...pendingCommands(), offerPeace: [{ player_id: 4 }], acceptPeace: [{ player_id: 5 }], rejectPeace: [{ player_id: 6 }] } as PendingCommands,
+      gameWithFleets([]),
+    ) as Record<string, unknown>;
+    expect(commands.offer_peace).toEqual([{ player_id: 4 }]);
+    expect(commands.accept_peace).toEqual([{ player_id: 5 }]);
+    expect(commands.reject_peace).toEqual([{ player_id: 6 }]);
+    const empty = toTurnCommands(pendingCommands(), gameWithFleets([])) as Record<string, unknown>;
+    expect(empty.offer_peace).toBeUndefined();
+    expect(empty.accept_peace).toBeUndefined();
+    expect(empty.reject_peace).toBeUndefined();
+  });
+
   it("assigns the remaining population after outbound transfers and job moves", () => {
     const game = gameWithFleets([]);
     game.galaxy.stars = [{ planets: [

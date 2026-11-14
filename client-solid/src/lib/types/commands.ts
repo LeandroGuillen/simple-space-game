@@ -43,6 +43,17 @@ export type DeclareWarCommand = {
   player_id: number;
 };
 
+/**
+ * Offer Peace (to an empire at war with the viewer), or Accept / Reject a
+ * pending peace offer from player_id; resolves with the turn.
+ */
+export type PeaceCommand = {
+  player_id: number;
+};
+
+/** The pending-command list a peace order lives in. */
+export type PeaceOrderKind = "offerPeace" | "acceptPeace" | "rejectPeace";
+
 export type BuyProductionCommand = {
   planetId: number;
 };
@@ -70,6 +81,9 @@ export type PendingCommands = {
   buyProduction: BuyProductionCommand[];
   mutateRace?: MutateRaceCommand;
   declareWar?: DeclareWarCommand[];
+  offerPeace?: PeaceCommand[];
+  acceptPeace?: PeaceCommand[];
+  rejectPeace?: PeaceCommand[];
 };
 
 export type TurnMovePopulationCommand = {
@@ -94,4 +108,7 @@ export type TurnCommands = {
   transfer_population?: TransferPopulationCommand[];
   mutate_race?: MutateRaceCommand;
   declare_war?: DeclareWarCommand[];
+  offer_peace?: PeaceCommand[];
+  accept_peace?: PeaceCommand[];
+  reject_peace?: PeaceCommand[];
 };
