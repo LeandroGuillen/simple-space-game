@@ -12,11 +12,12 @@ import { Portal } from "solid-js/web";
 import type {
   BuildingViewModel,
   PlanetViewModel,
-  ShipDesignViewModel,
   TechViewModel,
 } from "../lib/types/domain";
 import {
+  constructionProjectKey,
   isBuildingApplicableToPlanet,
+  isShipDesignProject,
   listConstructionShipDesigns,
   toggleQueuedConstructionProject,
   canTerraformPlanet,
@@ -32,6 +33,7 @@ import {
   getArtificialPlanetTargets,
   getSuitablePlanetsForColonization,
 } from "../lib/utils";
+import { mapShipDesignProject } from "../lib/mappers";
 import { useAppContext } from "../state/app-context";
 
 type ConstructionPanelProps = {
@@ -111,7 +113,7 @@ export function ConstructionPanel(props: ConstructionPanelProps) {
     cancelBuyProduction,
   } = useAppContext();
   const [isChoosing, setIsChoosing] = createSignal(false);
-  const [selectedProjectId, setSelectedProjectId] = createSignal<number | null>(
+  const [selectedProjectKey, setSelectedProjectKey] = createSignal<string | number | null>(
     null,
   );
   const [queuedProjects, setQueuedProjects] = createSignal<BuildingViewModel[]>(
@@ -127,7 +129,7 @@ export function ConstructionPanel(props: ConstructionPanelProps) {
     number | null
   >(null);
   const [isQueueDragging, setIsQueueDragging] = createSignal(false);
-  const [hoveredProjectId, setHoveredProjectId] = createSignal<number | null>(
+  const [hoveredProjectKey, setHoveredProjectKey] = createSignal<string | number | null>(
     null,
   );
   let dragClickTimer: ReturnType<typeof setTimeout> | undefined;
@@ -248,16 +250,20 @@ export function ConstructionPanel(props: ConstructionPanelProps) {
       currentPlayer()?.available,
     ),
   );
-  const buildableShipDesigns = createMemo(() =>
-    shipDesigns()
-      .filter((entry) => entry.disabledReason === null)
-      .map((entry) => entry.design),
+  const shipProjectByName = createMemo(() =>
+    new Map(
+      shipDesigns()
+        .filter((entry) => entry.disabledReason === null)
+        .map(({ design }) => [design.name, mapShipDesignProject(design)]),
+    ),
   );
-  const shipDesignProjects = createMemo(() =>
-    buildableShipDesigns().map((design) => shipDesignProject(design)),
-  );
-  const availableProjects = createMemo(() => {
-    const projects = [TRADE_GOODS, HOUSING, ...buildableProjects(), ...shipDesignProjects()];
+  const buildingListProjects = createMemo(() => [
+    TRADE_GOODS,
+    HOUSING,
+    ...buildableProjects(),
+  ]);
+  const nonShipProjects = createMemo(() => {
+    const projects = [...buildingListProjects()];
     if (colonyBaseProject()) {
       projects.push(colonyBaseProject()!);
     }
@@ -278,20 +284,21 @@ export function ConstructionPanel(props: ConstructionPanelProps) {
     }
     return projects;
   });
-  const buildingListProjects = createMemo(() => [
-    TRADE_GOODS,
-    HOUSING,
-    ...buildableProjects(),
+  const availableProjects = createMemo(() => [
+    ...nonShipProjects(),
+    ...shipProjectByName().values(),
   ]);
-  const projectByName = createMemo(
-    () =>
-      new Map(
-        availableProjects().map((project) => [
-          project.name.toLowerCase(),
-          project,
-        ]),
-      ),
+  const nonShipProjectByName = createMemo(() =>
+    new Map(
+      nonShipProjects().map((project) => [project.name.toLowerCase(), project]),
+    ),
   );
+  const resolveProject = (name: string) => {
+    const nonShipProject = nonShipProjectByName().get(name.toLowerCase());
+    return nonShipProject?.name === name
+      ? nonShipProject
+      : shipProjectByName().get(name) ?? nonShipProject;
+  };
   const pendingBuild = createMemo(() =>
     state.pendingCommands.build.find((cmd) => cmd.planetId === props.planet.id),
   );
@@ -302,7 +309,7 @@ export function ConstructionPanel(props: ConstructionPanelProps) {
       : [];
     return queueNames
       .filter(Boolean)
-      .map((name) => projectByName().get(name.toLowerCase()) ?? null)
+      .map(resolveProject)
       .filter((project): project is BuildingViewModel => Boolean(project));
   });
   createEffect(() => {
@@ -314,29 +321,27 @@ export function ConstructionPanel(props: ConstructionPanelProps) {
     );
   });
   const activeProject = createMemo(() => {
-    const pendingProject = availableProjects().find(
-      (project) => project.name === pendingBuild()?.building,
-    );
+    const pendingName = pendingBuild()?.building;
+    const pendingProject = pendingName ? resolveProject(pendingName) : undefined;
     return pendingProject ?? props.planet.currentProject ?? TRADE_GOODS;
   });
-  const selectedProject = createMemo(
-    () =>
-      availableProjects().find(
-        (project) => project.id === (selectedProjectId() ?? activeProject().id),
-      ) ?? TRADE_GOODS,
-  );
+  const selectedProject = createMemo(() => {
+    const key = selectedProjectKey() ?? constructionProjectKey(activeProject());
+    return availableProjects().find((project) => constructionProjectKey(project) === key)
+      ?? TRADE_GOODS;
+  });
   const previewProject = createMemo(
     () =>
       availableProjects().find(
-        (project) => project.id === hoveredProjectId(),
+        (project) => constructionProjectKey(project) === hoveredProjectKey(),
       ) ?? selectedProject(),
   );
   const queueSlots = createMemo(() => {
     const queued = queuedProjects().slice(0, 10);
     return Array.from({ length: 10 }, (_, index) => queued[index] ?? null);
   });
-  const queuedProjectIds = createMemo(
-    () => new Set(queuedProjects().map((project) => project.id)),
+  const queuedProjectKeys = createMemo(
+    () => new Set(queuedProjects().map(constructionProjectKey)),
   );
   const currentStar = createMemo(() =>
     findStar(state.game, props.planet.parentStar),
@@ -530,13 +535,13 @@ export function ConstructionPanel(props: ConstructionPanelProps) {
     }
     return getBuildTurnsRemaining(displayedBuildBucket(), industryPerTurn());
   });
-  const isRepeatableProject = (projectName: string) =>
-    projectName === "Colony Base" ||
-    projectName === "Colony Ship" ||
-    projectName === "Freighters" ||
-    projectName === "Artificial Planet Construction" ||
-    projectName === "Terraforming" ||
-    isShipDesignProject(projectByName().get(projectName.toLowerCase()) ?? null);
+  const isRepeatableProject = (project: BuildingViewModel) =>
+    project.name === "Colony Base" ||
+    project.name === "Colony Ship" ||
+    project.name === "Freighters" ||
+    project.name === "Artificial Planet Construction" ||
+    project.name === "Terraforming" ||
+    isShipDesignProject(project);
 
   const isBuyPending = createMemo(() =>
     state.pendingCommands.buyProduction.some(
@@ -600,14 +605,14 @@ export function ConstructionPanel(props: ConstructionPanelProps) {
 
   function cancelSelection() {
     setIsChoosing(false);
-    setSelectedProjectId(null);
+    setSelectedProjectKey(null);
     setDraggedQueueIndex(null);
     setDragOverQueueIndex(null);
-    setHoveredProjectId(null);
+    setHoveredProjectKey(null);
   }
 
   function openChooser() {
-    setSelectedProjectId(activeProject().id);
+    setSelectedProjectKey(constructionProjectKey(activeProject()));
     setQueuedProjects(
       pendingQueuedProjects().length > 0
         ? pendingQueuedProjects()
@@ -634,7 +639,7 @@ export function ConstructionPanel(props: ConstructionPanelProps) {
   }
 
   function addProjectToQueue(project: BuildingViewModel): BuildingViewModel[] {
-    const isRepeatable = isRepeatableProject(project.name);
+    const isRepeatable = isRepeatableProject(project);
     if (
       !isRepeatable &&
       project.id !== 0 &&
@@ -642,7 +647,7 @@ export function ConstructionPanel(props: ConstructionPanelProps) {
     ) {
       return queuedProjects();
     }
-    setSelectedProjectId(project.id);
+    setSelectedProjectKey(constructionProjectKey(project));
     const currentProjects = queuedProjects();
     const nextProjects = toggleQueuedConstructionProject(currentProjects, project, {
       isRepeatable,
@@ -662,7 +667,7 @@ export function ConstructionPanel(props: ConstructionPanelProps) {
   }
 
   function specialCommand(label: string, unlockName: string) {
-    const project = projectByName().get(unlockName.toLowerCase()) ?? null;
+    const project = nonShipProjectByName().get(unlockName.toLowerCase()) ?? null;
     return {
       label,
       unlockName,
@@ -672,33 +677,6 @@ export function ConstructionPanel(props: ConstructionPanelProps) {
         researchedTechs().has(unlockName) ||
         availableBuildingNames().has(unlockName),
     };
-  }
-
-  function shipDesignProject(design: ShipDesignViewModel): BuildingViewModel {
-    return {
-      id: shipDesignProjectId(design.name),
-      name: design.name,
-      description: `${design.hullSize.name} ship design`,
-      icon: "🚢",
-      cost: 100,
-      maintenance: 0,
-      unique: false,
-      upgrades: [],
-      grants: TRADE_GOODS.grants,
-      modifiers: [],
-    };
-  }
-
-  function isShipDesignProject(project: BuildingViewModel | null) {
-    return Boolean(project && project.id <= -10000);
-  }
-
-  function shipDesignProjectId(name: string) {
-    let hash = 0;
-    for (let index = 0; index < name.length; index += 1) {
-      hash += name.charCodeAt(index) * (index + 1);
-    }
-    return -10000 - hash;
   }
 
   function handleProjectClick(project: BuildingViewModel) {
@@ -897,12 +875,12 @@ export function ConstructionPanel(props: ConstructionPanelProps) {
                           type="button"
                           class="construction-project-option"
                           classList={{
-                            "is-selected": selectedProject().id === project.id,
-                            "is-queued": queuedProjectIds().has(project.id),
+                            "is-selected": constructionProjectKey(selectedProject()) === constructionProjectKey(project),
+                            "is-queued": queuedProjectKeys().has(constructionProjectKey(project)),
                           }}
                           disabled={state.isBusy}
-                          onMouseEnter={() => setHoveredProjectId(project.id)}
-                          onMouseLeave={() => setHoveredProjectId(null)}
+                          onMouseEnter={() => setHoveredProjectKey(constructionProjectKey(project))}
+                          onMouseLeave={() => setHoveredProjectKey(null)}
                           onClick={() => handleProjectClick(project)}
                         >
                           <span
@@ -967,10 +945,10 @@ export function ConstructionPanel(props: ConstructionPanelProps) {
                               project && removeProjectFromQueue(index())
                             }
                             onMouseEnter={() =>
-                              project && setHoveredProjectId(project.id)
+                              project && setHoveredProjectKey(constructionProjectKey(project))
                             }
                             onMouseLeave={() =>
-                              project && setHoveredProjectId(null)
+                              project && setHoveredProjectKey(null)
                             }
                             onDragStart={() => startQueueDrag(index())}
                             onDragEnd={endQueueDrag}
@@ -1022,12 +1000,12 @@ export function ConstructionPanel(props: ConstructionPanelProps) {
                                 onMouseEnter={() =>
                                   !isColonyBase &&
                                   command.project &&
-                                  setHoveredProjectId(command.project.id)
+                                  setHoveredProjectKey(constructionProjectKey(command.project))
                                 }
                                 onMouseLeave={() =>
                                   !isColonyBase &&
                                   command.project &&
-                                  setHoveredProjectId(null)
+                                  setHoveredProjectKey(null)
                                 }
                                 onClick={() => {
                                   if (isColonyBase) {
@@ -1071,19 +1049,14 @@ export function ConstructionPanel(props: ConstructionPanelProps) {
                                 if (entry.disabledReason !== null) {
                                   return;
                                 }
-                                const project = projectByName().get(
-                                  entry.design.name.toLowerCase(),
-                                );
+                                const project = shipProjectByName().get(entry.design.name);
                                 if (project) {
-                                  setHoveredProjectId(project.id);
+                                  setHoveredProjectKey(constructionProjectKey(project));
                                 }
                               }}
-                              onMouseLeave={() => setHoveredProjectId(null)}
+                              onMouseLeave={() => setHoveredProjectKey(null)}
                               onClick={() => {
-                                if (entry.disabledReason !== null) return;
-                                const project = projectByName().get(
-                                  entry.design.name.toLowerCase(),
-                                );
+                                const project = shipProjectByName().get(entry.design.name);
                                 if (project) {
                                   handleProjectClick(project);
                                 }
@@ -1116,10 +1089,10 @@ export function ConstructionPanel(props: ConstructionPanelProps) {
                               disabled={state.isBusy || !command.project}
                               onMouseEnter={() =>
                                 command.project &&
-                                setHoveredProjectId(command.project.id)
+                                setHoveredProjectKey(constructionProjectKey(command.project))
                               }
                               onMouseLeave={() =>
-                                command.project && setHoveredProjectId(null)
+                                command.project && setHoveredProjectKey(null)
                               }
                               onClick={() =>
                                 command.project &&

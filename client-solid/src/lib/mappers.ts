@@ -1,3 +1,4 @@
+import { BUILDABLE_SHIP_DESIGN_HULL, SHIP_DESIGN_PROJECT_ID } from "./construction";
 import type {
   ApiArmor,
   ApiBuilding,
@@ -109,7 +110,7 @@ export function mapGame(apiGame: ApiGame): GameViewModel {
   );
   const shipDesignProjectByName = new Map(
     [...commonShipDesigns, ...players.flatMap((player) => player.shipDesigns)].map(
-      (design) => [design.name.toLowerCase(), mapShipDesignProject(design)],
+      (design) => [design.name, mapShipDesignProject(design)],
     ),
   );
   const techs =
@@ -545,12 +546,11 @@ function mapPlanetProject(
 		return null;
 	}
 	if (typeof project === "string") {
-		return (
-			VIRTUAL_PROJECTS.get(project.toLowerCase()) ??
-			buildingByName.get(project.toLowerCase()) ??
-			shipDesignProjectByName.get(project.toLowerCase()) ??
-			null
-		);
+		const normalizedName = project.toLowerCase();
+		const building = VIRTUAL_PROJECTS.get(normalizedName) ?? buildingByName.get(normalizedName);
+		return building?.name === project
+			? building
+			: shipDesignProjectByName.get(project) ?? building ?? null;
 	}
 	if (!project.name) {
 		return null;
@@ -676,40 +676,19 @@ function mapShipDesign(
 	};
 }
 
-function mapShipDesignProject(design: ShipDesignViewModel): BuildingViewModel {
-	return {
-		id: shipDesignProjectId(design.name),
-		name: design.name,
-		description: `${design.hullSize.name} ship design`,
-		icon: "🚢",
-		cost: design.hullSize.name === "Frigate" ? 100 : 0,
-		maintenance: 0,
-		unique: false,
-		upgrades: [],
-		grants: {
-			unlocks: {
-				buildings: [],
-				hullSizes: [],
-				drives: [],
-				armors: [],
-				computers: [],
-				fuelCells: [],
-				shields: [],
-				beams: [],
-				shipSystems: [],
-			},
-			modifiers: [],
-		},
-		modifiers: [],
-	};
-}
-
-function shipDesignProjectId(name: string) {
-	let hash = 0;
-	for (let index = 0; index < name.length; index += 1) {
-		hash += name.charCodeAt(index) * (index + 1);
-	}
-	return -10000 - hash;
+export function mapShipDesignProject(design: ShipDesignViewModel): BuildingViewModel {
+  return {
+    id: SHIP_DESIGN_PROJECT_ID,
+    name: design.name,
+    description: `${design.hullSize.name} ship design`,
+    icon: "🚢",
+    cost: design.hullSize.name === BUILDABLE_SHIP_DESIGN_HULL ? 100 : 0,
+    maintenance: 0,
+    unique: false,
+    upgrades: [],
+    grants: emptyGrants(),
+    modifiers: [],
+  };
 }
 
 function mapShipSystem(shipSystem: ApiShipSystem): ShipSystemViewModel {

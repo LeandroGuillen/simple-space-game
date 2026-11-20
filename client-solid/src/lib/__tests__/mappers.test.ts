@@ -1,8 +1,20 @@
 import { mapGame } from '../mappers'
-import type { ApiGame } from '../types/api'
+import type { ApiGame, ApiShipDesign } from '../types/api'
 
 describe('mapGame', () => {
   it('maps game payloads into the UI view model', () => {
+    const frigate: ApiShipDesign = {
+      name: 'Raider',
+      drive: { name: 'Nuclear', interstellar_speed: 2, combat_speed: 2 },
+      computer: { name: 'None', beam_attack_bonus: 0 },
+      shield: { name: 'None', recharge_rate: 0, reduce_damage: 0, absortion_factor: 0 },
+      armor: { name: 'Titanium', multiplier: 1, ground_troop_strength: 0 },
+      hull_size: {
+        name: 'Frigate', size_rating: 1, space: 10, marines: 0, base_speed: 1,
+        base_hp: 10, computer_hp: 1, drive_hp: 1, shield_hp: 0,
+      },
+      fuel_cell: { name: 'Standard', autonomy: 4 },
+    }
     const apiGame: ApiGame = {
       id: 'game-1',
       current_turn: 3500,
@@ -47,7 +59,7 @@ describe('mapGame', () => {
                 marines: 0,
                 armor: 0,
                 current_project: 'Automated Factory',
-                build_queue: null,
+                build_queue: ['Raider', 'raider', 'trade goods'],
                 buildings: ['Capitol', 'Star Base'],
                 industry_stack: 0,
                 build_bucket: 60,
@@ -92,7 +104,7 @@ describe('mapGame', () => {
           fleets: [1],
           freighters: 1,
           freighters_used: 0,
-          ship_designs: [],
+          ship_designs: [frigate, { ...frigate, name: 'raider' }],
         },
       ],
       resources: {
@@ -167,6 +179,8 @@ describe('mapGame', () => {
     expect(game.galaxy.stars[0]?.planets[0]?.currentProject?.name).toBe('Automated Factory')
     expect(game.galaxy.stars[0]?.planets[0]?.currentProject?.id).toBe(1)
     expect(game.galaxy.stars[0]?.planets[0]?.currentProject?.icon).toBe('🏭')
+    expect(game.galaxy.stars[0]?.planets[0]?.buildQueue.map((project) => project.name))
+      .toEqual(['Raider', 'raider', 'Trade Goods'])
     expect(game.galaxy.stars[0]?.planets[0]?.autobuild).toBe(true)
     expect(game.galaxy.stars[0]?.planets[0]?.currentProject?.modifiers).toEqual([
       { name: 'industry_flat', description: '', bonus: 5 },

@@ -138,7 +138,8 @@ export function toggleQueuedConstructionProject(
 
   if (!isRepeatable) {
     const existingIndex = currentProjects.findIndex(
-      (queuedProject) => queuedProject.id === project.id,
+      (queuedProject) =>
+        constructionProjectKey(queuedProject) === constructionProjectKey(project),
     );
     if (existingIndex >= 0) {
       return currentProjects.filter((_, index) => index !== existingIndex);
@@ -162,6 +163,17 @@ export function toggleQueuedConstructionProject(
 // The only hull the server can currently produce from the construction queue
 // (see shipDesignProductionCost in server/game/ship_design_production.go).
 export const BUILDABLE_SHIP_DESIGN_HULL = 'Frigate';
+
+// Ship projects are identified by name and use this reserved ID for their type.
+export const SHIP_DESIGN_PROJECT_ID = -10000;
+
+export function isShipDesignProject(project: BuildingViewModel): boolean {
+  return project.id === SHIP_DESIGN_PROJECT_ID;
+}
+
+export function constructionProjectKey(project: BuildingViewModel): string | number {
+  return isShipDesignProject(project) ? project.name : project.id;
+}
 
 export type ConstructionShipDesignEntry = {
   design: ShipDesignViewModel;
@@ -219,9 +231,8 @@ export function listConstructionShipDesigns(
   const seenNames = new Set<string>();
   const byHull = new Map<string, ConstructionShipDesignEntry[]>();
   for (const design of [...catalogDesigns, ...playerDesigns]) {
-    const key = design.name.toLowerCase();
-    if (seenNames.has(key)) continue;
-    seenNames.add(key);
+    if (seenNames.has(design.name)) continue;
+    seenNames.add(design.name);
     const hull = design.hullSize.name;
     const group = byHull.get(hull) ?? [];
     group.push({ design, disabledReason: shipDesignDisabledReason(design, available) });

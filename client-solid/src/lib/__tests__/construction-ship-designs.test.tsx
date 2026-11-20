@@ -106,8 +106,8 @@ describe("listConstructionShipDesigns", () => {
     ]);
   });
 
-  it("drops duplicate names, keeping the first", () => {
-    const entries = listConstructionShipDesigns([BUILT_IN], [design("flunker i")], AVAILABLE);
+  it("drops exact duplicate names, keeping the first", () => {
+    const entries = listConstructionShipDesigns([BUILT_IN], [design("Flunker I")], AVAILABLE);
     expect(entries.map((entry) => entry.design.name)).toEqual(["Flunker I"]);
   });
 });
@@ -180,12 +180,19 @@ function renderPanel(playerDesigns: ShipDesignViewModel[]) {
       techCollection: { techs: [] },
     },
   } as unknown as GameViewModel;
-  const [state] = createStore({
+  const [state, setState] = createStore({
     game,
     isBusy: false,
-    pendingCommands: { build: [], buyProduction: [] },
+    pendingCommands: {
+      build: [] as { planetId: number; building: string; build_queue: string[] }[],
+      buyProduction: [],
+    },
   });
-  const changeBuildQueue = vi.fn();
+  const changeBuildQueue = vi.fn((planetId: number, names: string[]) => {
+    setState("pendingCommands", "build", [
+      { planetId, building: names[0] ?? "", build_queue: names.slice(1) },
+    ]);
+  });
   mocked.context = {
     state,
     currentPlayer: () => state.game.players[0],
@@ -195,12 +202,13 @@ function renderPanel(playerDesigns: ShipDesignViewModel[]) {
     cancelBuyProduction: vi.fn(),
   } as unknown as ReturnType<typeof useAppContext>;
   render(() => <ConstructionPanel planet={planet} />);
-  fireEvent.click(document.querySelector(".construction-widget")!);
+  const openPicker = () => fireEvent.click(document.querySelector(".construction-widget")!);
+  openPicker();
   const slot = (name: string) =>
     [...document.querySelectorAll<HTMLButtonElement>(".construction-design-slot")].find(
-      (button) => button.textContent?.includes(name),
+      (button) => button.firstElementChild?.textContent === name,
     );
-  return { slot, changeBuildQueue };
+  return { slot, changeBuildQueue, openPicker };
 }
 
 describe("ConstructionPanel ship design picker", () => {
@@ -212,6 +220,29 @@ describe("ConstructionPanel ship design picker", () => {
     expect(custom!.disabled).toBe(false);
     fireEvent.click(custom!);
     expect(changeBuildQueue).toHaveBeenLastCalledWith(7, expect.arrayContaining(["Raider"]));
+  });
+
+  it("lists and queues same-hull designs whose names differ only by case", () => {
+    const { slot, changeBuildQueue, openPicker } = renderPanel([CUSTOM_FRIGATE, design("raider")]);
+    expect(slot("Raider")?.disabled).toBe(false);
+    expect(slot("raider")?.disabled).toBe(false);
+
+    fireEvent.click(slot("raider")!);
+    expect(changeBuildQueue).toHaveBeenLastCalledWith(7, ["raider"]);
+    fireEvent.click(slot("Raider")!);
+    expect(changeBuildQueue).toHaveBeenLastCalledWith(7, ["raider", "Raider"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    openPicker();
+    fireEvent.click(slot("Flunker I")!);
+    expect(changeBuildQueue).toHaveBeenLastCalledWith(7, ["raider", "Raider", "Flunker I"]);
+  });
+
+  it("selects the intended design when two names have the same weighted hash", () => {
+    const { slot, changeBuildQueue } = renderPanel([design("Db Scout"), design("Bc Scout")]);
+    fireEvent.click(slot("Bc Scout")!);
+    expect(screen.getByRole("heading", { name: "Bc Scout" })).toBeTruthy();
+    expect(changeBuildQueue).toHaveBeenLastCalledWith(7, ["Bc Scout"]);
   });
 
   it("shows a design with unresearched parts disabled with the reason", () => {
