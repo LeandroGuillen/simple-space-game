@@ -20,6 +20,7 @@ type Fleet struct {
 	X                 float64     `json:"x"`
 	Y                 float64     `json:"y"`
 	OriginStarID      uint        `json:"origin_star_id,omitempty"`
+	PreviousStarID    uint        `json:"previous_star_id,omitempty"`
 	OriginX           float64     `json:"origin_x,omitempty"`
 	OriginY           float64     `json:"origin_y,omitempty"`
 	DestinationStarID uint        `json:"destination_star_id,omitempty"`

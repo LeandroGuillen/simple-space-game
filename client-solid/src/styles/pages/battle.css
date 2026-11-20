@@ -140,3 +140,11 @@
   border-color: var(--accent);
   background: var(--accent-soft);
 }
+
+.battle-retreat-command {
+  display: grid;
+}
+
+.battle-retreat-command > button:disabled {
+  pointer-events: none;
+}

@@ -789,11 +789,14 @@ func (g *Game) advanceFleetMovements() {
 		if fleet.TurnsRemaining == 0 {
 			destStarID := fleet.DestinationStarID
 			g.recordTurnEvent(TurnEvent{Owner: fleet.Owner, Kind: "arrival", Text: fmt.Sprintf("Fleet %d arrived at %s", fleet.ID, destination.Name), StarID: destStarID, FleetID: fleet.ID})
+			fleet.PreviousStarID = fleetDepartureStar(fleet)
 			fleet.StarID = destStarID
 			// Write lock already held by SubmitTurn → AdvanceTurn.
 			_ = g.exploreStarUnlocked(fleet.Owner, fleet.StarID)
 			if orbit := g.findOrbitFleet(fleet.Owner, destStarID); orbit != nil && orbit.ID != fleet.ID {
 				orbit.Ships = append(orbit.Ships, fleet.Ships...)
+				// Orbit fleets carry the origin of the most recent arrival.
+				orbit.PreviousStarID = fleet.PreviousStarID
 				g.removeFleet(fleet)
 				continue
 			}

@@ -45,7 +45,7 @@ func GetBattle(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"battle": battle})
 }
 
-// PostBattleAction applies one order (move/fire/done/wait/auto) for the
+// PostBattleAction applies one order (move/fire/done/wait/retreat/auto) for the
 // acting ship and plays AI sides forward. When the action ends the battle the
 // game update is broadcast so map clients refresh fleets.
 func PostBattleAction(c *gin.Context) {

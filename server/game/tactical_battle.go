@@ -215,7 +215,17 @@ func (g *Game) seekLiveShip(b *TacticalBattle) {
 			b.AppendEvent(BattleEvent{Type: "round_start", Round: b.Round})
 		}
 		ts := b.ShipByID(b.TurnOrder[b.TurnIndex])
-		if ts != nil && !ts.Destroyed {
+		if ts.InCombat() {
+			if ts.Retreating {
+				ts.Retreating = false
+				ts.Retreated = true
+				b.AppendEvent(BattleEvent{Type: "retreated", ShipID: ts.ID})
+				if g.checkTacticalBattleEnd(b) {
+					return
+				}
+				b.TurnIndex++
+				continue
+			}
 			b.AnnounceActivation()
 			return
 		}
@@ -238,7 +248,7 @@ func (g *Game) GetTacticalBattle(battleID, playerID uint) (*TacticalBattle, erro
 	}
 	for _, b := range g.PendingBattles {
 		if b != nil && b.ID == battleID && tacticalBattleInvolvesPlayer(b, playerID) {
-			return copyTacticalBattle(b), nil
+			return g.tacticalBattleForPlayer(b, playerID), nil
 		}
 	}
 	return nil, ErrBattleNotFound
@@ -268,37 +278,47 @@ func (g *Game) ApplyBattleAction(battleID, playerID uint, action BattleAction) (
 	if battle == nil {
 		return nil, ErrBattleNotFound
 	}
+	view := func() *TacticalBattle { return g.tacticalBattleForPlayer(battle, playerID) }
 	if battle.Status != TacticalBattleActive {
-		return copyTacticalBattle(battle), fmt.Errorf("battle %d is finished", battleID)
+		return view(), fmt.Errorf("battle %d is finished", battleID)
 	}
 	ship := battle.CurrentShip()
 	if ship == nil {
-		return copyTacticalBattle(battle), fmt.Errorf("no ship is currently acting")
+		return view(), fmt.Errorf("no ship is currently acting")
 	}
 	if ship.OwnerID != playerID {
-		return copyTacticalBattle(battle), fmt.Errorf("it is not player %d's turn to act", playerID)
+		return view(), fmt.Errorf("it is not player %d's turn to act", playerID)
 	}
 	if action.ShipID != 0 && action.ShipID != ship.ID {
-		return copyTacticalBattle(battle), fmt.Errorf("ship %d is not the acting ship (%d is)", action.ShipID, ship.ID)
+		return view(), fmt.Errorf("ship %d is not the acting ship (%d is)", action.ShipID, ship.ID)
 	}
 
 	switch action.Type {
 	case "move":
 		if err := g.moveTacticalShip(battle, ship, action.X, action.Y); err != nil {
-			return copyTacticalBattle(battle), err
+			return view(), err
 		}
 	case "fire":
 		if err := g.fireTacticalShip(battle, ship, action.TargetID); err != nil {
-			return copyTacticalBattle(battle), err
+			return view(), err
 		}
 	case "done":
 		g.advanceActivation(battle)
 	case "wait":
 		g.battleWait(battle)
+	case "retreat":
+		destination := g.tacticalRetreatDestination(battle, ship)
+		if destination == 0 {
+			return view(), fmt.Errorf("cannot retreat: no other owned colony or previous star")
+		}
+		ship.RetreatDestinationStarID = destination
+		ship.Retreating = true
+		battle.AppendEvent(BattleEvent{Type: "retreating", ShipID: ship.ID})
+		g.advanceActivation(battle)
 	case "auto":
 		g.aiActivate(battle, ship)
 	default:
-		return copyTacticalBattle(battle), fmt.Errorf("unknown battle action %q", action.Type)
+		return view(), fmt.Errorf("unknown battle action %q", action.Type)
 	}
 
 	g.runAIUntilHumanOrEnd(battle)
@@ -306,7 +326,7 @@ func (g *Game) ApplyBattleAction(battleID, playerID uint, action BattleAction) (
 		g.evaluateConquest()
 		g.TurnStatus = g.calculateTurnStatus()
 	}
-	return copyTacticalBattle(battle), nil
+	return view(), nil
 }
 
 func (g *Game) moveTacticalShip(b *TacticalBattle, ship *TacticalShip, x, y int) error {
@@ -349,7 +369,7 @@ func (g *Game) fireTacticalShip(b *TacticalBattle, ship *TacticalShip, targetID 
 		return fmt.Errorf("ship %d is out of missiles", ship.ID)
 	}
 	target := b.ShipByID(targetID)
-	if target == nil || target.Destroyed {
+	if !target.InCombat() {
 		return fmt.Errorf("target %d is not a living ship", targetID)
 	}
 	if target.OwnerID == ship.OwnerID {
@@ -392,6 +412,8 @@ func (g *Game) fireTacticalShip(b *TacticalBattle, ship *TacticalShip, targetID 
 	}
 	if target.CurrentStructureHP <= 0 {
 		target.Destroyed = true
+		target.Retreating = false
+		target.RetreatDestinationStarID = 0
 		b.AppendEvent(BattleEvent{Type: "destroyed", ShipID: target.ID})
 		g.checkTacticalBattleEnd(b)
 	}
@@ -484,7 +506,12 @@ func (g *Game) finishTacticalBattle(b *TacticalBattle, winnerOwnerID uint, draw 
 			seenFleet[ts.FleetID] = true
 			fleetIDs = append(fleetIDs, ts.FleetID)
 		}
-		if !ts.Destroyed {
+		// A fight can end before a queued ship reaches its next activation.
+		if ts.Retreating {
+			ts.Retreating = false
+			ts.RetreatDestinationStarID = 0
+		}
+		if ts.InCombat() {
 			if survivorsByFleet[ts.FleetID] == nil {
 				survivorsByFleet[ts.FleetID] = map[int]bool{}
 			}
@@ -502,6 +529,9 @@ func (g *Game) finishTacticalBattle(b *TacticalBattle, winnerOwnerID uint, draw 
 				side.DestroyedCount++
 			} else {
 				side.SurvivingShips = append(side.SurvivingShips, original)
+				if ts.Retreated {
+					side.RetreatedCount++
+				}
 			}
 		}
 		report.Sides = append(report.Sides, side)
@@ -509,6 +539,10 @@ func (g *Game) finishTacticalBattle(b *TacticalBattle, winnerOwnerID uint, draw 
 	g.BattleReports = append(g.BattleReports, report)
 	g.recordBattleEvent(report)
 	g.updateRelations()
+
+	// Read original ship indexes and allocate destination fleets before
+	// pruning source fleets. The allocator can reuse removed fleet IDs.
+	g.landTacticalRetreats(b)
 
 	for _, fleetID := range fleetIDs {
 		fleet, err := g.getFleet(fleetID)
@@ -606,7 +640,7 @@ func nearestEnemy(b *TacticalBattle, ship *TacticalShip) *TacticalShip {
 	var best *TacticalShip
 	bestDist := int64(1 << 30)
 	for _, ts := range b.Ships {
-		if ts.Destroyed || ts.OwnerID == ship.OwnerID {
+		if !ts.InCombat() || ts.OwnerID == ship.OwnerID {
 			continue
 		}
 		d := chebyshev(ship.X, ship.Y, ts.X, ts.Y)

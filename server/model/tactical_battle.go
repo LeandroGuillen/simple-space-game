@@ -56,13 +56,22 @@ type TacticalShip struct {
 	MovesLeft int  `json:"moves_left"`
 	HasFired  bool `json:"has_fired"`
 	Destroyed bool `json:"destroyed"`
+
+	Retreating               bool `json:"retreating,omitempty"`
+	Retreated                bool `json:"retreated,omitempty"`
+	RetreatDestinationStarID uint `json:"retreat_destination_star_id,omitempty"`
+}
+
+// InCombat includes ships with a queued retreat until their departure.
+func (ts *TacticalShip) InCombat() bool {
+	return ts != nil && !ts.Destroyed && !ts.Retreated
 }
 
 // BattleEvent is one entry of the append-only battle log. Clients animate the
 // battle by consuming events in sequence order.
 type BattleEvent struct {
 	Seq  int    `json:"seq"`
-	Type string `json:"type"` // round_start | activation | move | fire | destroyed | finished
+	Type string `json:"type"` // round_start | activation | move | fire | destroyed | retreating | retreated | finished
 
 	Round    int   `json:"round,omitempty"`
 	ShipID   uint  `json:"ship_id,omitempty"`
@@ -132,7 +141,7 @@ func (b *TacticalBattle) CurrentShip() *TacticalShip {
 		return nil
 	}
 	ts := b.ShipByID(b.TurnOrder[b.TurnIndex])
-	if ts == nil || ts.Destroyed {
+	if !ts.InCombat() {
 		return nil
 	}
 	return ts
@@ -141,7 +150,7 @@ func (b *TacticalBattle) CurrentShip() *TacticalShip {
 // ShipAt returns the living ship occupying the square, if any.
 func (b *TacticalBattle) ShipAt(x, y int) *TacticalShip {
 	for _, ts := range b.Ships {
-		if !ts.Destroyed && ts.X == x && ts.Y == y {
+		if ts.InCombat() && ts.X == x && ts.Y == y {
 			return ts
 		}
 	}
@@ -160,7 +169,7 @@ func (b *TacticalBattle) OwnersWithLiveShips() []uint {
 	seen := map[uint]bool{}
 	owners := []uint{}
 	for _, ts := range b.Ships {
-		if !ts.Destroyed && !seen[ts.OwnerID] {
+		if ts.InCombat() && !seen[ts.OwnerID] {
 			seen[ts.OwnerID] = true
 			owners = append(owners, ts.OwnerID)
 		}
@@ -180,7 +189,7 @@ func (b *TacticalBattle) IsHumanOwner(ownerID uint) bool {
 
 // BattleAction is a player's order for the currently acting ship.
 type BattleAction struct {
-	Type     string `json:"type"` // move | fire | done | wait | auto
+	Type     string `json:"type"` // move | fire | done | wait | retreat | auto
 	ShipID   uint   `json:"ship_id"`
 	X        int    `json:"x"`
 	Y        int    `json:"y"`

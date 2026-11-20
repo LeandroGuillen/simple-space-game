@@ -52,6 +52,9 @@ export type ApiTacticalShip = {
   moves_left: number;
   has_fired: boolean;
   destroyed: boolean;
+  retreating?: boolean;
+  retreated?: boolean;
+  retreat_destination_star_id?: number;
 };
 
 export type ApiBattleEvent = {
@@ -62,6 +65,8 @@ export type ApiBattleEvent = {
     | 'move'
     | 'fire'
     | 'destroyed'
+    | 'retreating'
+    | 'retreated'
     | 'finished';
   round?: number;
   ship_id?: number;
@@ -98,12 +103,16 @@ export type ApiTacticalBattle = {
 };
 
 export type BattleActionRequest = {
-  type: 'move' | 'fire' | 'done' | 'wait' | 'auto';
+  type: 'move' | 'fire' | 'done' | 'wait' | 'retreat' | 'auto';
   ship_id?: number;
   x?: number;
   y?: number;
   target_id?: number;
 };
+
+export function shipInCombat(ship: ApiTacticalShip): boolean {
+  return !ship.destroyed && !ship.retreated;
+}
 
 export function currentBattleShip(
   battle: ApiTacticalBattle,
@@ -112,7 +121,11 @@ export function currentBattleShip(
     return null;
   }
   const shipId = battle.turn_order[battle.turn_index];
-  return battle.ships.find((ship) => ship.id === shipId && !ship.destroyed) ?? null;
+  return battle.ships.find((ship) => ship.id === shipId && shipInCombat(ship)) ?? null;
+}
+
+export function hasRetreatedShips(battle: ApiTacticalBattle, ownerId: number): boolean {
+  return battle.ships.some((ship) => ship.owner_id === ownerId && ship.retreated);
 }
 
 /**
@@ -173,7 +186,7 @@ export function isMissileFire(event: Pick<ApiBattleEvent, 'type' | 'weapon_kind'
   return event.type === 'fire' && event.weapon_kind === 'missile';
 }
 
-/** Nearest living enemy by grid (Chebyshev) distance, lowest id on ties. */
+/** Nearest enemy in combat by grid (Chebyshev) distance, lowest id on ties. */
 export function nearestEnemyShip(
   battle: ApiTacticalBattle,
   ship: ApiTacticalShip,
@@ -181,7 +194,7 @@ export function nearestEnemyShip(
   let best: ApiTacticalShip | null = null;
   let bestDist = Number.POSITIVE_INFINITY;
   for (const other of battle.ships) {
-    if (other.destroyed || other.owner_id === ship.owner_id) continue;
+    if (!shipInCombat(other) || other.owner_id === ship.owner_id) continue;
     const dist = Math.max(Math.abs(other.x - ship.x), Math.abs(other.y - ship.y));
     if (dist < bestDist || (dist === bestDist && best && other.id < best.id)) {
       best = other;

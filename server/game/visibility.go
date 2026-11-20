@@ -126,7 +126,7 @@ func (g *Game) getVisibleGameForPlayerLocked(playerID uint) (*Game, error) {
 		visible.Fleets = append(visible.Fleets, sanitizeEnemyFleet(fleet))
 	}
 
-	visible.PendingBattles = filterPendingBattlesForPlayer(g.PendingBattles, playerID)
+	visible.PendingBattles = g.filterPendingBattlesForPlayer(playerID)
 	visible.BattleReports = filterBattleReportsForPlayer(g.BattleReports, playerID)
 	visible.InvasionReports = filterInvasionReportsForPlayer(g.InvasionReports, playerID)
 	for _, event := range g.TurnEvents {
@@ -276,7 +276,8 @@ func sanitizeEnemyFleet(f *model.Fleet) *model.Fleet {
 	}
 }
 
-func filterPendingBattlesForPlayer(battles []*model.TacticalBattle, playerID uint) []*model.TacticalBattle {
+func (g *Game) filterPendingBattlesForPlayer(playerID uint) []*model.TacticalBattle {
+	battles := g.PendingBattles
 	if len(battles) == 0 {
 		return nil
 	}
@@ -285,7 +286,7 @@ func filterPendingBattlesForPlayer(battles []*model.TacticalBattle, playerID uin
 		if battle == nil || !tacticalBattleInvolvesPlayer(battle, playerID) {
 			continue
 		}
-		out = append(out, copyTacticalBattle(battle))
+		out = append(out, g.tacticalBattleForPlayer(battle, playerID))
 	}
 	if len(out) == 0 {
 		return nil

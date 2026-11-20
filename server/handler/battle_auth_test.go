@@ -220,3 +220,41 @@ func mustJSON(t *testing.T, v any) string {
 	require.NoError(t, err)
 	return string(b)
 }
+
+func TestTacticalRetreatDestinationOnBattleAPI(t *testing.T) {
+	s := newGameTestServer(t)
+	g := &game.Game{
+		ID: "retreat-api",
+		Players: []*model.Player{
+			{ID: 1, IsHuman: true}, {ID: 2, IsHuman: true},
+		},
+		Galaxy: model.Galaxy{Stars: []*model.Star{
+			{ID: 1},
+			{ID: 2, Planets: []*model.Planet{{Owner: 1}}},
+		}},
+		PendingBattles: []*model.TacticalBattle{{
+			ID: 1, StarID: 1, Status: model.TacticalBattleActive, Round: 1,
+			TurnOrder: []uint{1, 2}, HumanOwnerIDs: []uint{1, 2},
+			Ships: []*model.TacticalShip{{ID: 1, OwnerID: 1}, {ID: 2, OwnerID: 2}},
+		}},
+	}
+	s.putGame(g.ID, g)
+	request := func(method, path, player, body string) string {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set(GameIDHeader, g.ID)
+		r.Header.Set(PlayerIDHeader, player)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, r)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		return w.Body.String()
+	}
+
+	queued := request(http.MethodPost, "/battles/1/action", "1", `{"type":"retreat","ship_id":1}`)
+	require.Contains(t, queued, `"retreating":true`)
+	require.Contains(t, queued, `"retreat_destination_star_id":2`)
+	opponent := request(http.MethodGet, "/battles/1", "2", "")
+	require.Contains(t, opponent, `"retreating":true`)
+	require.NotContains(t, opponent, "retreat_destination_star_id")
+}

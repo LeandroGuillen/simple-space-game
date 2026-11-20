@@ -22,7 +22,9 @@ import {
   fireDisabledReason,
   formatMissileRack,
   formatShieldStrength,
+  hasRetreatedShips,
   nearestEnemyShip,
+  shipInCombat,
 } from "../lib/types/battle";
 import { useAppContext } from "../state/app-context";
 
@@ -58,7 +60,7 @@ export function BattlePage() {
     useAppContext();
 
   const [battle, setBattle] = createSignal<ApiTacticalBattle | null>(null);
-  const [inspected, setInspected] = createSignal<ApiTacticalShip | null>(null);
+  const [inspectedShipId, setInspectedShipId] = createSignal<number>();
   const [requestBusy, setRequestBusy] = createSignal(false);
   const [animating, setAnimating] = createSignal(true);
   const [autoMode, setAutoMode] = createSignal(false);
@@ -95,17 +97,27 @@ export function BattlePage() {
     const ship = activeShip();
     return canAct() && !!ship && canShipFire(ship);
   });
+  const canRetreat = () => canAct() && !!activeShip()?.retreat_destination_star_id;
+  const retreatHint = () => {
+    if (!isMyTurn()) return "Wait for your ship to act";
+    if (!activeShip()?.retreat_destination_star_id) {
+      return "No other owned colony or previous star to retreat to";
+    }
+    return "End this activation and retreat at the start of the ship’s next activation";
+  };
   // HUD focuses on the acting ship; hovering another ship inspects it instead.
-  const hudShip = createMemo(() => inspected() ?? activeShip());
+  const hudShip = createMemo(() => {
+    const inspected = battle()?.ships.find((ship) => ship.id === inspectedShipId());
+    return inspected && shipInCombat(inspected) ? inspected : activeShip();
+  });
 
   const statusLine = createMemo(() => {
     const current = battle();
     if (!current) return "";
     if (current.status === "finished") {
       if (current.draw) return "Stalemate — fleets disengage";
-      return current.winner_owner_id === playerId()
-        ? "Victory!"
-        : "Fleet lost";
+      if (current.winner_owner_id === playerId()) return "Victory!";
+      return hasRetreatedShips(current, playerId()) ? "Defeat — ships retreated" : "Fleet lost";
     }
     const ship = activeShip();
     if (!ship) return `Round ${current.round}`;
@@ -216,7 +228,7 @@ export function BattlePage() {
       colorByOwner: colorByOwner(),
       onIntent: handleIntent,
       onSettled: handleSettled,
-      onInspectShip: (ship: ApiTacticalShip | null) => setInspected(ship),
+      onInspectShip: (ship: ApiTacticalShip | null) => setInspectedShipId(ship?.id),
     });
     scene = phaserGame.scene.getScene("battle") as BattleScene;
   }
@@ -292,6 +304,7 @@ export function BattlePage() {
             <p class="battle-ship-sub">
               {hudShip()!.design_name || "Civilian hull"}
               <Show when={hudShip()!.hull_size}> · {hudShip()!.hull_size}</Show>
+              <Show when={hudShip()!.retreating}> · Retreating</Show>
             </p>
           </Show>
         </section>
@@ -362,9 +375,17 @@ export function BattlePage() {
           <button type="button" class="secondary-button battle-button" disabled title="Coming soon">
             Board
           </button>
-          <button type="button" class="secondary-button battle-button" disabled title="Coming soon">
-            Retreat
-          </button>
+          <div class="battle-retreat-command" title={retreatHint()}>
+            <button
+              type="button"
+              class="secondary-button battle-button"
+              onClick={() => void act({ type: "retreat" })}
+              disabled={!canRetreat()}
+              aria-description={retreatHint()}
+            >
+              Retreat
+            </button>
+          </div>
           <button
             type="button"
             class="secondary-button battle-button"

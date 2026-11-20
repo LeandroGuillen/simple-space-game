@@ -180,6 +180,11 @@ func ValidateLoadedGame(g *Game, resources *ResourceManager) error {
 				return fmt.Errorf("fleet %d references missing origin star %d", fleet.ID, fleet.OriginStarID)
 			}
 		}
+		if fleet.PreviousStarID != 0 {
+			if _, ok := starIDs[fleet.PreviousStarID]; !ok {
+				return fmt.Errorf("fleet %d references missing previous star %d", fleet.ID, fleet.PreviousStarID)
+			}
+		}
 
 		owner := findPlayerByID(g.Players, fleet.Owner)
 		for _, ship := range fleet.Ships {
@@ -202,6 +207,14 @@ func ValidateLoadedGame(g *Game, resources *ResourceManager) error {
 		}
 		if b.Status == TacticalBattleActive {
 			pendingBattleStars[b.StarID] = struct{}{}
+		}
+		for _, ship := range b.Ships {
+			if ship == nil || (!ship.Retreating && !ship.Retreated) {
+				continue
+			}
+			if _, ok := starIDs[ship.RetreatDestinationStarID]; !ok || ship.RetreatDestinationStarID == b.StarID {
+				return fmt.Errorf("battle %d ship %d has invalid retreat destination %d", b.ID, ship.ID, ship.RetreatDestinationStarID)
+			}
 		}
 	}
 	seenPostponed := make(map[uint]map[uint]bool)

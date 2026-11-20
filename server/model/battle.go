@@ -8,6 +8,7 @@ type BattleSide struct {
 	OriginalShips  []FleetShip `json:"original_ships"`
 	SurvivingShips []FleetShip `json:"surviving_ships"`
 	DestroyedCount int         `json:"destroyed_count"`
+	RetreatedCount int         `json:"retreated_count,omitempty"` // included in SurvivingShips
 }
 
 // BattleReport is the post-resolution record of a single battle. It is stored

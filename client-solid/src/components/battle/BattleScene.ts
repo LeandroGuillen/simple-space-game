@@ -5,7 +5,13 @@ import type {
   ApiTacticalBattle,
   ApiTacticalShip,
 } from '../../lib/types/battle';
-import { canShipFire, currentBattleShip, isMissileFire } from '../../lib/types/battle';
+import {
+  canShipFire,
+  currentBattleShip,
+  hasRetreatedShips,
+  isMissileFire,
+  shipInCombat,
+} from '../../lib/types/battle';
 
 export type BattleIntent =
   | { type: 'move'; x: number; y: number }
@@ -83,7 +89,7 @@ export class BattleScene extends Phaser.Scene {
     this.paintGrid();
 
     for (const ship of this.battle.ships) {
-      if (!ship.destroyed) {
+      if (shipInCombat(ship)) {
         this.visuals.set(ship.id, this.createShipVisual(ship));
       }
     }
@@ -170,7 +176,7 @@ export class BattleScene extends Phaser.Scene {
   private livingShipAt(x: number, y: number): ApiTacticalShip | null {
     return (
       this.battle.ships.find(
-        (ship) => !ship.destroyed && ship.x === x && ship.y === y,
+        (ship) => shipInCombat(ship) && ship.x === x && ship.y === y,
       ) ?? null
     );
   }
@@ -420,6 +426,14 @@ export class BattleScene extends Phaser.Scene {
         return this.animateFire(event, done);
       case 'destroyed':
         return this.animateDestroyed(event, done);
+      case 'retreating':
+        return this.announce(
+          `${this.shipById(event.ship_id)?.name ?? 'Ship'} preparing to retreat`,
+          0x9fb8ff,
+          done,
+        );
+      case 'retreated':
+        return this.animateRetreat(event, done);
       case 'round_start':
         return this.announce(`ROUND ${event.round ?? '?'}`, 0xcfd8ff, done);
       case 'finished':
@@ -635,6 +649,23 @@ export class BattleScene extends Phaser.Scene {
     });
   }
 
+  private animateRetreat(event: ApiBattleEvent, done: () => void) {
+    const visual = event.ship_id ? this.visuals.get(event.ship_id) : undefined;
+    if (!visual) return done();
+    this.tweens.add({
+      targets: visual.container,
+      alpha: 0,
+      scaleX: 1.8,
+      scaleY: 0.1,
+      duration: 350,
+      onComplete: () => {
+        visual.container.destroy();
+        this.visuals.delete(visual.shipId);
+        done();
+      },
+    });
+  }
+
   private animateFinished(event: ApiBattleEvent, done: () => void) {
     let label = 'BATTLE OVER';
     let color = 0xcfd8ff;
@@ -644,7 +675,9 @@ export class BattleScene extends Phaser.Scene {
       label = 'VICTORY';
       color = 0x7df0a8;
     } else {
-      label = 'FLEET LOST';
+      label = hasRetreatedShips(this.battle, this.config.playerId)
+        ? 'DEFEAT — SHIPS RETREATED'
+        : 'FLEET LOST';
       color = 0xff8a7d;
     }
     this.announce(label, color, done, 1400);
@@ -686,7 +719,7 @@ export class BattleScene extends Phaser.Scene {
     for (const ship of this.battle.ships) {
       const visual = this.visuals.get(ship.id);
       if (!visual) continue;
-      if (ship.destroyed) {
+      if (!shipInCombat(ship)) {
         visual.container.destroy();
         this.visuals.delete(ship.id);
         continue;
