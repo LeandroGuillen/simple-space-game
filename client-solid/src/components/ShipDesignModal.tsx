@@ -37,14 +37,14 @@ export function ShipDesignModal(props: ShipDesignModalProps) {
     return (parts()?.missiles ?? []).filter((missile) => missile.damage > 0 && researched.includes(missile.name));
   });
   const [form, setForm] = createSignal<ShipDesignForm>(
-    defaultShipDesignForm(state.game),
+    defaultShipDesignForm(state.game, state.session.playerId),
   );
 
   createEffect(() => {
     if (!props.isOpen) {
       return;
     }
-    const base = defaultShipDesignForm(state.game);
+    const base = defaultShipDesignForm(state.game, state.session.playerId);
     const source = props.initial;
     setSuggestError("");
     setSuggestMessage("");

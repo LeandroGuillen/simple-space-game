@@ -110,14 +110,17 @@ func NewEmptyShip(name string, hull HullSize, drive Drive, armor Armor,
 }
 
 func NewShip(name string, d ShipDesign) Ship {
+	armorHP := d.BaseHP * d.Armor.Multiplier
+	// Preserve armored ship HP and give a bare hull its base structure.
+	structureHP := max(d.BaseHP, armorHP)
 	return Ship{
 		Name:       name,
 		ShipDesign: d,
 		ShipStatus: ShipStatus{
-			CurrentArmorHP:     d.BaseHP * d.Armor.Multiplier,
-			MaxArmorHP:         d.BaseHP * d.Armor.Multiplier,
-			CurrentStructureHP: d.BaseHP * d.Armor.Multiplier,
-			MaxStructureHP:     d.BaseHP * d.Armor.Multiplier,
+			CurrentArmorHP:     armorHP,
+			MaxArmorHP:         armorHP,
+			CurrentStructureHP: structureHP,
+			MaxStructureHP:     structureHP,
 			CurrentComputerHP:  d.ComputerHP,
 			CurrentDriveHP:     d.DriveHP,
 			CurrentShieldHP:    d.ShieldHP,

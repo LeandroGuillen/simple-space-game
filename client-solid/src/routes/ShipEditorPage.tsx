@@ -188,6 +188,9 @@ export function ShipEditorPage() {
   const navigate = useNavigate();
   const { state } = useAppContext();
   const [allDesigns, setAllDesigns] = createSignal<ShipDesignTemplateRow[]>([]);
+  const availableArmors = () => state.game?.players.find(
+    (player) => player.id === state.session.playerId,
+  )?.available.armors;
   const [parts, setParts] = createSignal<ApiShipParts | null>(null);
   const beams = createMemo(() => (parts()?.beams ?? []).filter((beam) => beam.maxDamage > 0));
   const missiles = createMemo(() => (parts()?.missiles ?? []).filter((missile) => missile.damage > 0));
@@ -340,7 +343,7 @@ export function ShipEditorPage() {
       setForm((prev) =>
         prev.name.trim()
           ? prev
-          : { ...defaultShipDesignFormFromParts(fetched), name: prev.name },
+          : { ...defaultShipDesignFormFromParts(fetched, availableArmors()), name: prev.name },
       );
     } catch {
       setSaveError("Unable to load ship parts.");
@@ -393,7 +396,7 @@ export function ShipEditorPage() {
     setIsDraft(true);
     setListFocus(null);
     setOpenPartDropdown(null);
-    setForm({ ...defaultShipDesignFormFromParts(parts()), name: candidate });
+    setForm({ ...defaultShipDesignFormFromParts(parts(), availableArmors()), name: candidate });
     setSaveError("");
     setSaveMessage("");
     setConfirmDelete("");
@@ -442,7 +445,7 @@ export function ShipEditorPage() {
     if (!p || readOnly()) return;
     setOpenPartDropdown(null);
     setForm((prev) => ({
-      ...defaultShipDesignFormFromParts(p),
+      ...defaultShipDesignFormFromParts(p, availableArmors()),
       name: prev.name,
     }));
   };
@@ -725,7 +728,7 @@ export function ShipEditorPage() {
                         stats={statOrDash(armorSel(), armorLines)}
                         optionRows={shipParts().armors.map((a: ApiArmor) => ({
                           value: a.name,
-                          subtitle: `×${a.multiplier} structure · troops ${a.ground_troop_strength}`,
+                          subtitle: `×${Math.max(1, a.multiplier)} structure · troops ${a.ground_troop_strength}`,
                         }))}
                         value={form().armor}
                         onSelect={(v) => updateForm({ armor: v })}

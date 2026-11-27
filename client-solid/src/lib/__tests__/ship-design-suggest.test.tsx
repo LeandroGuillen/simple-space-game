@@ -4,6 +4,7 @@ import { ShipDesignModal } from "../../components/ShipDesignModal";
 import { ShipEditorPage } from "../../routes/ShipEditorPage";
 import { ApiClient } from "../api";
 import { mapGame } from "../mappers";
+import { defaultShipDesignForm, defaultShipDesignFormFromParts } from "../utils";
 import type { ApiShipParts } from "../types/api";
 import type { GameViewModel, ShipDesignForm } from "../types/domain";
 
@@ -184,3 +185,28 @@ it("the standalone Ship Editor without a game shows an error and keeps the curre
   expect(name.value).toBe("Keep Me");
   expect(requests.some((r) => r.url.includes("/suggest"))).toBe(false);
 });
+
+it("defaultShipDesignForm selects the strongest armor researched by the active player", () => {
+  const game = mapGame({
+    id: "game", current_turn: 1, galaxy: { stars: [] },
+    players: [
+      { id: 1, name: "Other", color: "#ffffff", available: { armors: ["Titanium", "Xentronium"] } },
+      { id: 2, name: "Ada", color: "#ffffff", available: { armors: ["None", "Titanium", "Tritanium"] } },
+    ],
+    resources: { ship_parts: { ...parts, armors: armorCatalog } },
+  });
+  expect(defaultShipDesignForm(game, 2).armor).toBe("Tritanium");
+});
+
+it("the standalone form defaults to researched armor or starting armor outside a game", () => {
+  const catalog = { ...parts, armors: armorCatalog };
+  expect(defaultShipDesignFormFromParts(catalog, ["None", "Titanium", "Tritanium"]).armor).toBe("Tritanium");
+  expect(defaultShipDesignFormFromParts(catalog).armor).toBe("Titanium");
+  expect(defaultShipDesignFormFromParts(catalog, ["None"]).armor).toBe("None");
+});
+
+const armorCatalog = [
+  { name: "None", multiplier: 0, ground_troop_strength: 0 },
+  { name: "Xentronium", multiplier: 10, ground_troop_strength: 40 },
+  ...parts.armors,
+];

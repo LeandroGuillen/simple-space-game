@@ -67,6 +67,7 @@ func HydrateLoadedGame(g *Game, resources *ResourceManager) {
 		}
 	}
 	g.backfillMissileAvailability()
+	g.repairLegacyTacticalStructure()
 	// A war with an eliminated empire ends.
 	for _, player := range g.Players {
 		if player != nil && player.Eliminated {
@@ -107,6 +108,29 @@ func HydrateLoadedGame(g *Game, resources *ResourceManager) {
 		}
 	}
 	g.mu = &sync.RWMutex{}
+}
+
+// Before v0.27.1, armorless ships entered battle with zero structure HP.
+// Use the saved design to restore base structure for ships still in play.
+func (g *Game) repairLegacyTacticalStructure() {
+	for _, battle := range g.PendingBattles {
+		if battle == nil || battle.Status != TacticalBattleActive {
+			continue
+		}
+		for _, ship := range battle.Ships {
+			if ship == nil || ship.Destroyed || ship.MaxStructureHP != 0 || ship.CurrentStructureHP != 0 ||
+				ship.MaxArmorHP != 0 || ship.CurrentArmorHP != 0 {
+				continue
+			}
+			player := findPlayerByID(g.Players, ship.OwnerID)
+			design, found := g.findShipDesignForFleetShip(player, FleetShip{DesignName: ship.DesignName})
+			if !found || design.Armor.Multiplier != 0 || design.BaseHP <= 0 || design.HullSize.Name != ship.HullSize {
+				continue
+			}
+			ship.MaxStructureHP = design.BaseHP
+			ship.CurrentStructureHP = design.BaseHP
+		}
+	}
 }
 
 // prunePostponedInvasions drops postponed Invade orders that cannot still be

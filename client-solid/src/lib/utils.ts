@@ -1340,10 +1340,28 @@ export function findPlanet(
   );
 }
 
+// Editors without a game use the armor unlocked by Starting Technology.
+const startingArmorNames = ["None", "Titanium"];
+
+function bestAvailableArmor(
+  armors: readonly { name: string; multiplier: number }[] | undefined,
+  available: readonly string[] = startingArmorNames,
+): string {
+  let best: { name: string; multiplier: number } | undefined;
+  for (const armor of armors ?? []) {
+    if (available.includes(armor.name) && (!best || armor.multiplier > best.multiplier)) {
+      best = armor;
+    }
+  }
+  return best?.name ?? "";
+}
+
 export function defaultShipDesignForm(
   game?: GameViewModel | null,
+  playerId?: number,
 ): ShipDesignForm {
   const parts = game?.resources.shipParts;
+  const available = game?.players.find((player) => player.id === playerId)?.available.armors;
   return {
     name: "",
     beam: "",
@@ -1351,13 +1369,16 @@ export function defaultShipDesignForm(
     drive: parts?.drives.find((d) => d.interstellarSpeed > 0)?.name ?? "",
     computer: parts?.computers[0]?.name ?? "",
     shield: parts?.shields[0]?.name ?? "",
-    armor: parts?.armors[0]?.name ?? "",
+    armor: bestAvailableArmor(parts?.armors, available),
     hullSize: parts?.hullSizes[0]?.name ?? "",
     fuelCell: parts?.fuelCells.find((f) => f.autonomy > 0)?.name ?? "",
   };
 }
 
-export function defaultShipDesignFormFromParts(parts: ApiShipParts | null | undefined): ShipDesignForm {
+export function defaultShipDesignFormFromParts(
+  parts: ApiShipParts | null | undefined,
+  availableArmors?: readonly string[],
+): ShipDesignForm {
   return {
     name: "",
     beam: "",
@@ -1365,7 +1386,7 @@ export function defaultShipDesignFormFromParts(parts: ApiShipParts | null | unde
     drive: parts?.drives.find((d) => d.interstellar_speed > 0)?.name ?? "",
     computer: parts?.computers[0]?.name ?? "",
     shield: parts?.shields[0]?.name ?? "",
-    armor: parts?.armors[0]?.name ?? "",
+    armor: bestAvailableArmor(parts?.armors, availableArmors),
     hullSize: parts?.hull_sizes[0]?.name ?? "",
     fuelCell: parts?.fuel_cells.find((f) => f.autonomy > 0)?.name ?? "",
   };
