@@ -240,7 +240,7 @@ func TestLegacyDataWithoutMissileFieldsLoadsUnchanged(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(`{"name":"Old","weapons":[{"name":"Laser","minDamage":1,"maxDamage":4}],"hull_size":{"name":"BS_1","base_hp":50},"drive":{"combat_speed":3},"armor":{"multiplier":1}}`), &design))
 	assert.Nil(t, design.Missiles)
 	ship := NewShip("Old", design)
-	ts := newTacticalShip(1, &Fleet{ID: 1, Owner: 1}, 0, FleetShip{Name: "Old"}, &ship)
+	ts := newTacticalShip(1, &Fleet{ID: 1, Owner: 1}, 0, FleetShip{Name: "Old"}, &ship, 0)
 	raw, err := json.Marshal(ts)
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), `"missiles"`)

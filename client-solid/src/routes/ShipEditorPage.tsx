@@ -3,6 +3,7 @@ import type { Accessor } from "solid-js";
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 
 import { ApiClient } from "../lib/api";
+import { battleCombatSpeed } from "../lib/combat-speed";
 import {
   getCustomShipDesignDraft,
   setCustomShipDesignDraft,
@@ -50,10 +51,10 @@ function templateRowToForm(row: ShipDesignTemplateRow): ShipDesignForm {
   };
 }
 
-function driveLines(d: ApiDrive): { k: string; v: string }[] {
-  return [
+function driveLines(raceBonus: number): (d: ApiDrive) => { k: string; v: string }[] {
+  return (d) => [
     { k: "Parsecs / turn", v: String(d.interstellar_speed) },
-    { k: "Combat speed", v: String(d.combat_speed) },
+    { k: "Combat speed", v: String(battleCombatSpeed(d.combat_speed, raceBonus)) },
   ];
 }
 
@@ -188,9 +189,11 @@ export function ShipEditorPage() {
   const navigate = useNavigate();
   const { state } = useAppContext();
   const [allDesigns, setAllDesigns] = createSignal<ShipDesignTemplateRow[]>([]);
-  const availableArmors = () => state.game?.players.find(
+  const currentPlayer = () => state.game?.players.find(
     (player) => player.id === state.session.playerId,
-  )?.available.armors;
+  );
+  const availableArmors = () => currentPlayer()?.available.armors;
+  const raceSpeedBonus = () => currentPlayer()?.raceCombatSpeedBonus ?? 0;
   const [parts, setParts] = createSignal<ApiShipParts | null>(null);
   const beams = createMemo(() => (parts()?.beams ?? []).filter((beam) => beam.maxDamage > 0));
   const missiles = createMemo(() => (parts()?.missiles ?? []).filter((missile) => missile.damage > 0));
@@ -695,10 +698,10 @@ export function ShipEditorPage() {
                         openDropdown={openPartDropdown}
                         setOpenDropdown={setOpenPartDropdown}
                         selectionLabel={(driveSel()?.name ?? form().drive) || "—"}
-                        stats={statOrDash(driveSel(), driveLines)}
+                        stats={statOrDash(driveSel(), driveLines(raceSpeedBonus()))}
                         optionRows={shipParts().drives.map((d: ApiDrive) => ({
                           value: d.name,
-                          subtitle: `${d.interstellar_speed} pc/turn · combat ${d.combat_speed}`,
+                          subtitle: `${d.interstellar_speed} pc/turn · combat ${battleCombatSpeed(d.combat_speed, raceSpeedBonus())}`,
                         }))}
                         value={form().drive}
                         onSelect={(v) => updateForm({ drive: v })}

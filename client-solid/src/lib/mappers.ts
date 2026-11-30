@@ -1,4 +1,5 @@
 import { BUILDABLE_SHIP_DESIGN_HULL, SHIP_DESIGN_PROJECT_ID } from "./construction";
+import { raceCombatSpeedBonus } from "./combat-speed";
 import type {
   ApiArmor,
   ApiBuilding,
@@ -271,6 +272,7 @@ function mapPlayer(player: ApiPlayer): PlayerViewModel {
       player.race?.stats?.population_growth_percent ??
       player.race?.Stats?.PopulationGrowth ??
       0,
+    raceCombatSpeedBonus: raceCombatSpeedBonus(player),
     raceGrants: mapGrants(player.race?.grants),
     // Rival players omit private empire fields in fog-of-war filtered views.
     treasury: player.treasury ?? 0,

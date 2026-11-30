@@ -182,6 +182,8 @@ export type PlayerViewModel = {
   raceGovernment: string;
   raceTraitIds: string[];
   racePopulationGrowthPercent: number;
+  /** Extra tactical battle squares per round (Trans-Dimensional +2). */
+  raceCombatSpeedBonus?: number;
   raceGrants: GrantsViewModel;
   treasury: number;
   taxRate: number;

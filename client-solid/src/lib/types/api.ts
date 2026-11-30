@@ -176,6 +176,8 @@ export type ApiRace = {
     production?: number;
     research?: number;
     money_bonus?: number;
+    /** Trans-Dimensional: extra tactical battle squares per round. */
+    combat_speed_bonus?: number;
   };
 };
 

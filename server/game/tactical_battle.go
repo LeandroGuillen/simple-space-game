@@ -57,7 +57,7 @@ func (g *Game) createTacticalBattle(starID uint, fleets []*Fleet) *TacticalBattl
 		}
 		for i, fs := range fleet.Ships {
 			ship := materializeBattleShip(g, player, fs)
-			ts := newTacticalShip(nextShipID, fleet, i, fs, ship)
+			ts := newTacticalShip(nextShipID, fleet, i, fs, ship, RaceCombatSpeedBonus(player))
 			nextShipID++
 			shipsByOwner[fleet.Owner] = append(shipsByOwner[fleet.Owner], ts)
 		}
@@ -88,14 +88,8 @@ func (g *Game) createTacticalBattle(starID uint, fleets []*Fleet) *TacticalBattl
 	return battle
 }
 
-func newTacticalShip(id uint, fleet *Fleet, shipIndex int, fs FleetShip, ship *Ship) *TacticalShip {
-	speed := int(ship.Drive.CombatSpeed)
-	if speed <= 0 {
-		speed = int(ship.HullSize.BaseSpeed)
-	}
-	if speed <= 0 {
-		speed = 1
-	}
+func newTacticalShip(id uint, fleet *Fleet, shipIndex int, fs FleetShip, ship *Ship, raceBonus int64) *TacticalShip {
+	speed := int(TacticalCombatSpeed(ship.Drive, ship.HullSize) + raceBonus)
 	return &TacticalShip{
 		ID:                 id,
 		OwnerID:            fleet.Owner,
@@ -116,6 +110,22 @@ func newTacticalShip(id uint, fleet *Fleet, shipIndex int, fs FleetShip, ship *S
 		MissileEvasion:     ship.MissileEvasion,
 		ShipStatus:         ship.ShipStatus,
 	}
+}
+
+// TacticalCombatSpeed returns the squares per round a ship's drive gives it in
+// a tactical battle, before race bonuses. A drive's catalog combat_speed is
+// used as-is (Nuclear's 0 is a real value, not "unset"), floored at 1 so every
+// ship can still move. Only ships with no drive at all (civilian hulls and
+// legacy data) fall back to the hull's base speed.
+func TacticalCombatSpeed(drive Drive, hull HullSize) int64 {
+	speed := drive.CombatSpeed
+	if drive.Name == "" && drive.CombatSpeed == 0 {
+		speed = hull.BaseSpeed
+	}
+	if speed < 1 {
+		speed = 1
+	}
+	return speed
 }
 
 // placeSide lines a side's ships up along one edge of the grid: side 0 left,
