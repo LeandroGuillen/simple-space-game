@@ -158,7 +158,7 @@ func TestTacticalBattleDeploymentUsesUniqueSquares(t *testing.T) {
 				total += count
 			}
 
-			battle := startTacticalBattle(t, g, star)
+			battle := g.createTacticalBattle(star.ID, g.Fleets)
 			require.Len(t, battle.Ships, total)
 			require.Len(t, battle.TurnOrder, total)
 			occupied := map[[2]int]uint{}
@@ -180,10 +180,13 @@ func TestTacticalBattleDeploymentUsesUniqueSquares(t *testing.T) {
 	}
 }
 
-func TestAIOnlyBattleStillAutoResolves(t *testing.T) {
+func TestAIOnlyMissileFleetBattleStillAutoResolves(t *testing.T) {
 	g, star := newTacticalGame(t)
 	g.Players[0].IsHuman = false
-	addOrbitFleet(g, 1, star, []FleetShip{{Type: "colony_ship", Name: "A"}})
+	design, err := SaveableCustomShipDesign(testResources(t), missileFrigateDef(t, "Missile Frigate", "", "Nuclear Missile"))
+	require.NoError(t, err)
+	g.Players[0].ShipDesigns = append(g.Players[0].ShipDesigns, design)
+	addOrbitFleet(g, 1, star, []FleetShip{{Type: "ship_design", Name: design.Name, DesignName: design.Name}})
 	addOrbitFleet(g, 2, star, []FleetShip{{Type: "colony_ship", Name: "B"}})
 
 	reports := g.resolveStarBattles()

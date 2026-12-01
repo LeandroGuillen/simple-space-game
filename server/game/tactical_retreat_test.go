@@ -2,6 +2,7 @@ package game
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 
 	. "ssg/model"
@@ -24,6 +25,14 @@ func retreatGame() (*Game, *Star) {
 			{ID: 2, Name: "Previous", X: 15},
 		}},
 	}, star
+}
+
+// Start a battle directly to exercise retreat with controlled ship stats.
+func startRetreatBattle(g *Game, star *Star) *TacticalBattle {
+	fleets := slices.DeleteFunc(slices.Clone(g.Fleets), func(fleet *Fleet) bool {
+		return fleet.StarID != star.ID
+	})
+	return g.createTacticalBattle(star.ID, fleets)
 }
 
 func retreatAction(t *testing.T, g *Game, battle *TacticalBattle, action BattleAction) *TacticalBattle {
@@ -63,7 +72,7 @@ func TestTacticalRetreatReconcilesMixedOutcomes(t *testing.T) {
 	orbitID := addOrbitFleet(g, 1, near, []FleetShip{reserve}).ID
 	enemyFleetID := addOrbitFleet(g, 2, star, []FleetShip{{Name: "Enemy"}}).ID
 
-	battle := startTacticalBattle(t, g, star)
+	battle := startRetreatBattle(g, star)
 	evacuating, target, defender, enemy := battle.Ships[0], battle.Ships[1], battle.Ships[2], battle.Ships[3]
 	for _, ship := range []*TacticalShip{defender, enemy} {
 		ship.Missiles = []MissileRack{{Name: "Test missile", Damage: 20, AmmoLeft: 1, AmmoMax: 1}}
@@ -126,7 +135,7 @@ func TestTacticalRetreatUsesPreviousStarAfterMergedArrivalAndSave(t *testing.T) 
 	require.NoError(t, err)
 	require.Len(t, orbit.Ships, 2)
 	g = retreatSaveRoundTrip(t, g)
-	battle := startTacticalBattle(t, g, star)
+	battle := startRetreatBattle(g, star)
 	retreatAction(t, g, battle, BattleAction{Type: "retreat"})
 	retreatAction(t, g, battle, BattleAction{Type: "retreat"})
 	finished := retreatAction(t, g, battle, BattleAction{Type: "done"})
@@ -144,7 +153,7 @@ func TestTacticalRetreatUnavailableInLegacyBattleWithoutDestination(t *testing.T
 	g, star := retreatGame()
 	addOrbitFleet(g, 1, star, []FleetShip{{Name: "Defender"}})
 	addOrbitFleet(g, 2, star, []FleetShip{{Name: "Attacker"}})
-	startTacticalBattle(t, g, star)
+	startRetreatBattle(g, star)
 	g = retreatSaveRoundTrip(t, g)
 	battle := g.PendingBattles[0]
 	before, err := g.GetTacticalBattle(battle.ID, 1)
@@ -169,9 +178,9 @@ func TestTacticalRetreatPreservesArrivalsAtAnotherPendingBattle(t *testing.T) {
 	busyFleet := addOrbitFleet(g, 1, destination, []FleetShip{guard})
 	addOrbitFleet(g, 2, destination, []FleetShip{{Name: "Siege"}})
 
-	require.Empty(t, g.resolveStarBattles())
+	from := startRetreatBattle(g, source)
+	to := startRetreatBattle(g, destination)
 	require.Len(t, g.PendingBattles, 2)
-	from, to := g.PendingBattles[0], g.PendingBattles[1]
 	require.Equal(t, source.ID, from.StarID)
 	require.Equal(t, destination.ID, to.StarID)
 	escapeID := from.CurrentShip().ID
@@ -201,7 +210,7 @@ func TestTacticalRetreatDestinationIsPrivate(t *testing.T) {
 	destination.Planets = []*Planet{retreatColony(destination.ID)}
 	addOrbitFleet(g, 1, star, []FleetShip{{Name: "Escape"}})
 	addOrbitFleet(g, 2, star, []FleetShip{{Name: "Attacker"}})
-	battle := startTacticalBattle(t, g, star)
+	battle := startRetreatBattle(g, star)
 	shipID := battle.CurrentShip().ID
 	own, err := g.GetTacticalBattle(battle.ID, 1)
 	require.NoError(t, err)
@@ -239,7 +248,7 @@ func TestTacticalRetreatQueuedWhenBattleEndsStaysInOrbit(t *testing.T) {
 	ships := []FleetShip{{Name: "Escape"}, {Name: "Guard"}}
 	fleet := addOrbitFleet(g, 1, star, ships)
 	addOrbitFleet(g, 2, star, []FleetShip{{Name: "Attacker"}})
-	battle := startTacticalBattle(t, g, star)
+	battle := startRetreatBattle(g, star)
 	escapeID := battle.CurrentShip().ID
 	retreatAction(t, g, battle, BattleAction{Type: "retreat"})
 	battle.CurrentShip().Missiles = []MissileRack{{Name: "Test missile", Damage: 20, AmmoLeft: 1, AmmoMax: 1}}

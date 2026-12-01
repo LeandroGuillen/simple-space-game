@@ -79,11 +79,7 @@ func gateGame(t *testing.T, human bool) (*Game, *Star) {
 	t.Helper()
 	g, star := newTacticalGame(t)
 	g.Players[0].IsHuman = human
-	if human {
-		armHumanGunboat(t, g, star)
-	} else {
-		addOrbitFleet(g, 1, star, []FleetShip{{Type: "colony_ship", Name: "A"}})
-	}
+	armHumanGunboat(t, g, star)
 	addOrbitFleet(g, 2, star, []FleetShip{{Type: "colony_ship", Name: "B"}})
 	meet(t, g, 1, 2)
 	return g, star
@@ -161,7 +157,7 @@ func TestAutoDeclaredWarIsDatedThisTurn(t *testing.T) {
 	// stardate advanced. Old saves without any diplomacy field behave the same.
 	g, star := newTacticalGame(t)
 	g.Players[0].IsHuman = false
-	addOrbitFleet(g, 1, star, []FleetShip{{Type: "colony_ship", Name: "A"}})
+	armHumanGunboat(t, g, star)
 	addOrbitFleet(g, 2, star, []FleetShip{{Type: "colony_ship", Name: "B"}})
 	before := g.CurrentTurn
 
@@ -182,7 +178,8 @@ func TestTreatyPartnerSitsOutThreeWayBattle(t *testing.T) {
 		p.IsHuman = false
 	}
 	star := emptyStarAwayFrom(t, g)
-	for owner := uint(1); owner <= 3; owner++ {
+	armHumanGunboat(t, g, star)
+	for owner := uint(2); owner <= 3; owner++ {
 		addOrbitFleet(g, owner, star, []FleetShip{{Type: "colony_ship", Name: "Civvie"}})
 	}
 	meet(t, g, 1, 2)

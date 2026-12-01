@@ -60,33 +60,43 @@ func TestResolveStarBattlesIgnoresSingleOwnerStars(t *testing.T) {
 	assert.Len(t, g.Fleets, 1)
 }
 
-func TestResolveStarBattlesDetectsMultiOwnerEncounter(t *testing.T) {
-	g := newBattleGame(t)
-	star := contestedStar(g)
-	addOrbitFleet(g, 1, star, []FleetShip{{Type: "colony_ship", Name: "CS1"}})
-	addOrbitFleet(g, 2, star, []FleetShip{{Type: "colony_ship", Name: "CS2"}})
+func TestUnarmedFleetEncounterThroughTurnAndReload(t *testing.T) {
+	for name, human := range battleModes {
+		t.Run(name, func(t *testing.T) {
+			g, star := newTacticalGame(t)
+			g.Players[0].IsHuman = human
+			arrivingFleet(g, 1, star.ID)
+			orbitingFleet(g, 2, star.ID)
 
-	reports := g.resolveStarBattles()
-	require.Len(t, reports, 1)
-	assert.Equal(t, star.ID, reports[0].StarID)
-	assert.Len(t, reports[0].Sides, 2)
-}
+			require.NoError(t, g.AdvanceTurn(emptySubsFor(g)))
+			assert.ElementsMatch(t, []uint{1, 2}, firstContactEventOwners(g))
+			assert.Equal(t, map[uint]bool{2: false}, warsJSON(t, g.Players[0]))
+			assert.Equal(t, map[uint]bool{1: false}, warsJSON(t, g.Players[1]))
+			assert.Empty(t, warEvents(g))
+			assert.Empty(t, g.BattleReports)
+			for _, event := range g.TurnEvents {
+				assert.NotEqual(t, "battle", event.Kind)
+			}
+			require.Empty(t, g.PendingBattles)
+			require.Len(t, g.Fleets, 2)
+			for _, fleet := range g.Fleets {
+				assert.Equal(t, star.ID, fleet.StarID)
+				assert.Len(t, fleet.Ships, 1)
+			}
 
-func TestResolveStarBattlesUnarmedFleetsDrawAndKeepShips(t *testing.T) {
-	SetRandomSeed(1)
-	g := newBattleGame(t)
-	star := contestedStar(g)
-	addOrbitFleet(g, 1, star, []FleetShip{{Type: "colony_ship", Name: "A"}})
-	addOrbitFleet(g, 2, star, []FleetShip{{Type: "colony_ship", Name: "B"}})
-
-	reports := g.resolveStarBattles()
-	require.Len(t, reports, 1)
-	assert.True(t, reports[0].Draw)
-	assert.Equal(t, uint(0), reports[0].WinnerOwnerID)
-	assert.Equal(t, maxBattleRounds, reports[0].Rounds)
-	assert.Len(t, g.Fleets, 2)
-	for _, fleet := range g.Fleets {
-		assert.Len(t, fleet.Ships, 1)
+			data, err := g.MarshalSave()
+			require.NoError(t, err)
+			loaded, err := loadSave(t, data)
+			require.NoError(t, err)
+			assert.Equal(t, g.CurrentTurn, loaded.CurrentTurn)
+			assert.Equal(t, g.Fleets, loaded.Fleets)
+			assert.Equal(t, g.TurnEvents, loaded.TurnEvents)
+			assert.Equal(t, g.BattleReports, loaded.BattleReports)
+			assert.Equal(t, g.PendingBattles, loaded.PendingBattles)
+			for i, player := range g.Players {
+				assert.Equal(t, player.Contacts, loaded.Players[i].Contacts)
+			}
+		})
 	}
 }
 
@@ -136,14 +146,15 @@ func TestResolveStarBattlesArmedFleetDestroysCivilians(t *testing.T) {
 func TestResolveStarBattlesAppendsReportsToGame(t *testing.T) {
 	g := newBattleGame(t)
 	star := contestedStar(g)
-	addOrbitFleet(g, 1, star, []FleetShip{{Type: "colony_ship", Name: "A"}})
+	armHumanGunboat(t, g, star)
 	addOrbitFleet(g, 2, star, []FleetShip{{Type: "colony_ship", Name: "B"}})
 
 	g.resolveStarBattles()
 	require.Len(t, g.BattleReports, 1)
 	assert.Equal(t, uint(1), g.BattleReports[0].ID)
 
-	// IDs are stable and monotonic across subsequent resolutions.
+	// IDs are stable and monotonic across subsequent encounters.
+	addOrbitFleet(g, 2, star, []FleetShip{{Type: "colony_ship", Name: "C"}})
 	g.resolveStarBattles()
 	require.GreaterOrEqual(t, len(g.BattleReports), 2)
 	assert.Greater(t, g.BattleReports[len(g.BattleReports)-1].ID, g.BattleReports[0].ID)

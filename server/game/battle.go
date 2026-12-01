@@ -1,6 +1,7 @@
 package game
 
 import (
+	"slices"
 	"sort"
 	. "ssg/model"
 )
@@ -15,10 +16,9 @@ const maxBattleRounds = 24
 // meaningfully but not punitively penalized in this first pass.
 const battleStartRange int64 = 5
 
-// resolveStarBattles runs auto-resolve combat at every star where two or more
-// owners currently share orbit, except between empires with a peace treaty.
-// Owners not yet at war auto-declare war first. Returns the new reports it
-// produced.
+// resolveStarBattles starts combat between eligible fleets sharing orbit if
+// at least one carries weapons. Owners not yet at war auto-declare war first.
+// Returns the new auto-resolve reports.
 func (g *Game) resolveStarBattles() []*BattleReport {
 	if g == nil {
 		return nil
@@ -42,10 +42,10 @@ func (g *Game) resolveStarBattles() []*BattleReport {
 		if !multipleOwners(fleets) {
 			continue
 		}
-		// Empires with a peace treaty share orbit without fighting. Any
-		// other pair not yet at war auto-declares war, then fights.
+		// Filter out treaty partners before checking whether any combatant
+		// can fire. Missile racks load a fresh magazine for each battle.
 		fleets = g.battleCombatants(fleets)
-		if fleets == nil {
+		if !slices.ContainsFunc(fleets, g.fleetHasArmedShips) {
 			continue
 		}
 		g.declareWarForBattle(starID, fleets)
