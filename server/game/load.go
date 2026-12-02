@@ -107,6 +107,9 @@ func HydrateLoadedGame(g *Game, resources *ResourceManager) {
 			g.Players[0].IsHuman = true
 		}
 	}
+	// An eliminated empire has no ships. Older saves may still hold some,
+	// including in a pending tactical battle.
+	g.removeShipsOfEliminatedEmpires()
 	g.mu = &sync.RWMutex{}
 }
 

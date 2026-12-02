@@ -239,6 +239,34 @@ func armLeftoverGunboat(t *testing.T, g *Game, owner uint, star *model.Star) {
 	addOrbitFleet(g, owner, star, []model.FleetShip{{Type: "ship_design", Name: "Gunboat", DesignName: "Gunboat"}})
 }
 
+// requireNoBattleAt proves no combat was fought or is pending at star.
+func requireNoBattleAt(t *testing.T, g *Game, star *model.Star) {
+	t.Helper()
+	for _, battle := range g.PendingBattles {
+		require.NotEqual(t, star.ID, battle.StarID, "a battle is pending at %s", star.Name)
+	}
+	for _, report := range g.BattleReports {
+		require.NotEqual(t, star.ID, report.StarID, "a battle was fought at %s", star.Name)
+	}
+}
+
+// requireNoShipsOf checks that owner has no fleets or ships, both in the
+// server state and in every player's view of the map.
+func requireNoShipsOf(t *testing.T, g *Game, owner uint) {
+	t.Helper()
+	for _, fleet := range g.Fleets {
+		require.NotEqual(t, owner, fleet.Owner, "fleet %d of player %d remains", fleet.ID, owner)
+	}
+	require.Empty(t, playerByID(t, g, owner).Fleets)
+	for _, viewer := range g.Players {
+		visible, err := g.GetVisibleGameForPlayer(viewer.ID)
+		require.NoError(t, err)
+		for _, fleet := range visible.Fleets {
+			require.NotEqual(t, owner, fleet.Owner, "player %d still sees fleet %d of player %d", viewer.ID, fleet.ID, owner)
+		}
+	}
+}
+
 // requireBattleAt proves combat started at star, i.e. declareWarForBattle ran.
 func requireBattleAt(t *testing.T, g *Game, star *model.Star) {
 	t.Helper()
@@ -259,13 +287,15 @@ func TestTurnMeetingEliminatedWarshipCreatesNoDiplomacyUpdates(t *testing.T) {
 	g := multiPlayerGame(t, 3, 30)
 	removeColoniesFor(g, 2)
 	star := emptyStarAwayFrom(t, g)
+	// Player 2's last ship is armed: meeting it used to start a battle.
 	armLeftoverGunboat(t, g, 2, star)
 	submitAll(t, g, nil)
 	require.True(t, playerByID(t, g, 2).Eliminated)
+	requireNoShipsOf(t, g, 2)
 
 	arrivingFleet(g, 1, star.ID)
 	submitAll(t, g, nil)
-	requireBattleAt(t, g, star)
+	requireNoBattleAt(t, g, star)
 	assert.Empty(t, warsJSON(t, playerByID(t, g, 1)))
 	assert.Empty(t, warsJSON(t, playerByID(t, g, 2)))
 	assert.Empty(t, firstContactEventOwners(g))
@@ -300,6 +330,7 @@ func TestEliminatingAnEmpireEndsItsWars(t *testing.T) {
 	armLeftoverGunboat(t, g, 2, star)
 	submitAll(t, g, nil)
 	require.True(t, playerByID(t, g, 2).Eliminated)
+	requireNoShipsOf(t, g, 2)
 
 	assert.Equal(t, map[uint]bool{2: false}, warsJSON(t, playerByID(t, g, 1)), "the contact stays, the war ends")
 	assert.Equal(t, map[uint]bool{1: false}, warsJSON(t, playerByID(t, g, 2)))
@@ -315,9 +346,11 @@ func TestEliminatingAnEmpireEndsItsWars(t *testing.T) {
 	assert.Equal(t, map[uint]bool{2: false}, warsJSON(t, playerByID(t, &restored, 1)))
 	assert.Equal(t, map[uint]bool{1: false}, warsJSON(t, playerByID(t, &restored, 2)))
 
+	requireNoShipsOf(t, &restored, 2)
+
 	arrivingFleet(&restored, 1, star.ID)
 	submitAll(t, &restored, nil)
-	requireBattleAt(t, &restored, star)
+	requireNoBattleAt(t, &restored, star)
 	assert.Equal(t, map[uint]bool{2: false}, warsJSON(t, playerByID(t, &restored, 1)))
 	assert.Equal(t, map[uint]bool{1: false}, warsJSON(t, playerByID(t, &restored, 2)))
 	assert.Empty(t, warEvents(&restored))
