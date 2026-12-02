@@ -19,9 +19,17 @@ export const UNKNOWN_EMPIRE = "Unknown empire";
 
 /**
  * Truthful contact status: "No treaty" (the default: met, no treaty, not at
- * war), "Peace treaty" (an accepted treaty), "At war" or "Eliminated".
+ * war), "Peace" (an accepted peace treaty in force), "At war" or "Eliminated".
  */
-export type DiplomacyStatus = "No treaty" | "Peace treaty" | "At war" | "Eliminated";
+export type DiplomacyStatus = "No treaty" | "Peace" | "At war" | "Eliminated";
+
+/** Tooltip on a "No treaty" status: without a treaty, meeting fleets fight. */
+export const NO_TREATY_TOOLTIP = "Fleets that meet will fight and war is declared automatically.";
+
+/** Tooltip for a Status cell, if any (only "No treaty" has one). */
+export function diplomacyStatusTooltip(status: DiplomacyStatus): string | undefined {
+  return status === "No treaty" ? NO_TREATY_TOOLTIP : undefined;
+}
 
 /** One line of the relation breakdown shown on a Diplomacy row. */
 export type RelationModifierRow = { label: string; value: number };
@@ -72,7 +80,7 @@ export function diplomacyContacts(game: GameViewModel | null | undefined, player
       peaceTreaty,
       peaceOfferSent: pending && (contact.peaceOfferSent ?? false),
       peaceOfferReceived: pending && (contact.peaceOfferReceived ?? false),
-      status: eliminated ? "Eliminated" : atWar ? "At war" : peaceTreaty ? "Peace treaty" : "No treaty",
+      status: eliminated ? "Eliminated" : atWar ? "At war" : peaceTreaty ? "Peace" : "No treaty",
       relation: contact.relation ?? 0,
       relationBreakdown: relationModifiers(contact.relationBreakdown),
       metTurn: contact.metTurn,

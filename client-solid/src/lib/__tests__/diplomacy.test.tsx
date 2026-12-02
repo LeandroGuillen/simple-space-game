@@ -273,20 +273,35 @@ function buttonIn(row: HTMLElement, label: RegExp): HTMLButtonElement | undefine
 }
 
 describe("peace", () => {
-  it("shows a truthful status: No treaty, Peace treaty, At war or Eliminated", () => {
+  it("shows a truthful status: No treaty, Peace, At war or Eliminated", () => {
     const game = peaceGame();
     game.players[0]!.contacts.push({ playerId: 6, metTurn: 3501, starId: 4, relation: 0, atWar: false, warSince: 0, peaceTreaty: false } as never);
     game.players.push({ id: 6, name: "Nox", color: "#888", contacts: [] } as never);
     const rows = diplomacyContacts(game, 1);
     expect(rows.map((row) => [row.name, row.status])).toEqual([
-      ["Kree", "Peace treaty"],
+      ["Kree", "Peace"],
       ["Zorg", "Eliminated"],
       ["Vosk", "At war"],
       ["Tal", "At war"],
       ["Nox", "No treaty"],
     ]);
     const view = renderPeace(game);
-    expect(cells(view, 3)).toEqual(["Peace treaty", "Eliminated", "At war", "At war", "No treaty"]);
+    expect(cells(view, 3)).toEqual(["Peace", "Eliminated", "At war", "At war", "No treaty"]);
+  });
+
+  it("explains a No treaty status with a tooltip that other statuses do not use", () => {
+    const tooltip = "Fleets that meet will fight and war is declared automatically.";
+    const game = peaceGame();
+    game.players[0]!.contacts.push({ playerId: 6, metTurn: 3501, starId: 4, relation: 0, atWar: false, warSince: 0, peaceTreaty: false } as never);
+    game.players.push({ id: 6, name: "Nox", color: "#888", contacts: [] } as never);
+    const view = renderPeace(game);
+    const statusCell = (playerId: number) => rowFor(view, playerId).querySelectorAll("td")[3]!;
+    expect(statusCell(6).textContent).toBe("No treaty");
+    expect(statusCell(6).getAttribute("title")).toBe(tooltip);
+    expect(statusCell(3).textContent).toBe("Peace");
+    expect(statusCell(4).textContent).toBe("At war");
+    expect(statusCell(2).textContent).toBe("Eliminated");
+    for (const id of [3, 4, 2]) expect(statusCell(id).getAttribute("title")).not.toBe(tooltip);
   });
 
   it("shows the relation and its modifiers on each row", () => {

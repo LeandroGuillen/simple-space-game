@@ -1,7 +1,7 @@
 import { A } from "@solidjs/router";
 import { For, Show } from "solid-js";
 
-import { canDeclareWar, canOfferPeace, formatRelation, type DiplomacyContactRow } from "../lib/diplomacy";
+import { canDeclareWar, canOfferPeace, diplomacyStatusTooltip, formatRelation, type DiplomacyContactRow } from "../lib/diplomacy";
 import type { PeaceOrderKind } from "../lib/types/commands";
 import { formatStardate } from "../lib/utils";
 
@@ -62,7 +62,9 @@ export function DiplomacyContacts(props: DiplomacyContactsProps) {
                   </td>
                   <td>{row.raceName}</td>
                   <td>{row.government}</td>
-                  <td class={row.atWar ? "diplomacy-status-war" : undefined}>{row.status}</td>
+                  <td class={row.atWar ? "diplomacy-status-war" : undefined} title={diplomacyStatusTooltip(row.status)}>
+                    {row.status}
+                  </td>
                   <td>{row.relation}</td>
                   <td>
                     <ul class="relation-breakdown" aria-label={`Relation modifiers with ${row.name}`}>
