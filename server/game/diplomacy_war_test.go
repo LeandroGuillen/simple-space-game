@@ -230,20 +230,65 @@ func loadSave(t *testing.T, data []byte) (*Game, error) {
 	return &loaded, ValidateLoadedGame(&loaded, resources)
 }
 
+// armLeftoverGunboat orbits an armed warship of owner at star, so a later
+// encounter there really starts combat (unarmed encounters are skipped).
+func armLeftoverGunboat(t *testing.T, g *Game, owner uint, star *model.Star) {
+	t.Helper()
+	player := playerByID(t, g, owner)
+	player.ShipDesigns = append(player.ShipDesigns, tacticalGunboatDesign(5))
+	addOrbitFleet(g, owner, star, []model.FleetShip{{Type: "ship_design", Name: "Gunboat", DesignName: "Gunboat"}})
+}
+
+// requireBattleAt proves combat started at star, i.e. declareWarForBattle ran.
+func requireBattleAt(t *testing.T, g *Game, star *model.Star) {
+	t.Helper()
+	for _, battle := range g.PendingBattles {
+		if battle.StarID == star.ID {
+			return
+		}
+	}
+	for _, report := range g.BattleReports {
+		if report.StarID == star.ID {
+			return
+		}
+	}
+	t.Fatalf("no battle at %s: the encounter never reached declareWarForBattle", star.Name)
+}
+
+func TestTurnMeetingEliminatedWarshipCreatesNoDiplomacyUpdates(t *testing.T) {
+	g := multiPlayerGame(t, 3, 30)
+	removeColoniesFor(g, 2)
+	star := emptyStarAwayFrom(t, g)
+	armLeftoverGunboat(t, g, 2, star)
+	submitAll(t, g, nil)
+	require.True(t, playerByID(t, g, 2).Eliminated)
+
+	arrivingFleet(g, 1, star.ID)
+	submitAll(t, g, nil)
+	requireBattleAt(t, g, star)
+	assert.Empty(t, warsJSON(t, playerByID(t, g, 1)))
+	assert.Empty(t, warsJSON(t, playerByID(t, g, 2)))
+	assert.Empty(t, firstContactEventOwners(g))
+	assert.Empty(t, warEvents(g))
+
+	visible, err := g.GetVisibleGameForPlayer(1)
+	require.NoError(t, err)
+	// These events and pending incoming peace offers feed the Diplomacy badge.
+	for _, event := range visible.TurnEvents {
+		assert.NotEqual(t, TurnEventFirstContact, event.Kind)
+		assert.NotEqual(t, TurnEventDeclaredWar, event.Kind)
+		assert.NotContains(t, event.Text, "War with ")
+	}
+	assert.Empty(t, visiblePlayer(t, g, 1, 1).Contacts)
+}
+
 func TestEliminatingAnEmpireEndsItsWars(t *testing.T) {
 	g, err := loadSave(t, saveWithWar(t))
 	require.NoError(t, err)
 	require.True(t, warsJSON(t, playerByID(t, g, 1))[2], "the saved war loads")
 
-	// Player 2 loses every colony and colony ship and is eliminated.
-	for _, star := range g.Galaxy.Stars {
-		for _, planet := range star.Planets {
-			if planet.Owner == 2 {
-				planet.Owner = 0
-				planet.Population = 0
-			}
-		}
-	}
+	// Player 2 loses every colony and colony ship but has a warship left.
+	removeColoniesFor(g, 2)
 	kept := g.Fleets[:0]
 	for _, f := range g.Fleets {
 		if f.Owner != 2 {
@@ -251,11 +296,31 @@ func TestEliminatingAnEmpireEndsItsWars(t *testing.T) {
 		}
 	}
 	g.Fleets = kept
-	require.NoError(t, g.AdvanceTurn(emptySubsFor(g)))
+	star := emptyStarAwayFrom(t, g)
+	armLeftoverGunboat(t, g, 2, star)
+	submitAll(t, g, nil)
 	require.True(t, playerByID(t, g, 2).Eliminated)
 
 	assert.Equal(t, map[uint]bool{2: false}, warsJSON(t, playerByID(t, g, 1)), "the contact stays, the war ends")
 	assert.Equal(t, map[uint]bool{1: false}, warsJSON(t, playerByID(t, g, 2)))
+
+	data, err := g.MarshalSave()
+	require.NoError(t, err)
+	var restored Game
+	require.NoError(t, json.Unmarshal(data, &restored))
+	resources := testResources(t)
+	require.NoError(t, ValidateLoadedGame(&restored, resources))
+	HydrateLoadedGame(&restored, resources)
+	require.True(t, playerByID(t, &restored, 2).Eliminated)
+	assert.Equal(t, map[uint]bool{2: false}, warsJSON(t, playerByID(t, &restored, 1)))
+	assert.Equal(t, map[uint]bool{1: false}, warsJSON(t, playerByID(t, &restored, 2)))
+
+	arrivingFleet(&restored, 1, star.ID)
+	submitAll(t, &restored, nil)
+	requireBattleAt(t, &restored, star)
+	assert.Equal(t, map[uint]bool{2: false}, warsJSON(t, playerByID(t, &restored, 1)))
+	assert.Equal(t, map[uint]bool{1: false}, warsJSON(t, playerByID(t, &restored, 2)))
+	assert.Empty(t, warEvents(&restored))
 }
 
 func TestLoadingWarWithEliminatedEmpireEndsIt(t *testing.T) {

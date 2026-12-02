@@ -198,11 +198,12 @@ func (g *Game) peaceTreatyBetween(aID, bID uint) bool {
 // default no-treaty state) war is declared on the spot with the same
 // bookkeeping as a declare_war order, and both sides get a declared_war turn
 // event naming the cause. Missing contacts are created at starID first.
+// Fights involving an eliminated empire have no diplomatic effect.
 // Callers must have checked peaceTreatyBetween; a treaty blocks the fight.
 func (g *Game) autoDeclareWar(aID, bID, starID uint, text func(self, other *Player) string) {
 	a, errA := g.getPlayer(aID)
 	b, errB := g.getPlayer(bID)
-	if errA != nil || errB != nil || a == nil || b == nil || aID == bID {
+	if errA != nil || errB != nil || a == nil || b == nil || a.Eliminated || b.Eliminated || aID == bID {
 		return
 	}
 	if !hasContact(a, bID) || !hasContact(b, aID) {
@@ -347,7 +348,7 @@ func (g *Game) starPresenceOwners(star *Star) []uint {
 	return owners
 }
 
-// resolveFirstContacts creates contacts between every pair of empires that
+// resolveFirstContacts creates contacts between every pair of active empires that
 // share a star (colony or orbiting fleet), recording a first-contact turn
 // event for both sides. It runs during turn resolution after fleet arrivals
 // and colony founding, before battles. Caller holds the write lock.
@@ -368,7 +369,7 @@ func (g *Game) resolveFirstContacts() {
 func (g *Game) makeContact(aID, bID uint, star *Star) {
 	a, errA := g.getPlayer(aID)
 	b, errB := g.getPlayer(bID)
-	if errA != nil || errB != nil || a == nil || b == nil {
+	if errA != nil || errB != nil || a == nil || b == nil || a.Eliminated || b.Eliminated {
 		return
 	}
 	location := star.Name
