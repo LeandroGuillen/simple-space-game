@@ -186,21 +186,33 @@ func runBattle(sides []*battleSide) (int, uint, bool) {
 	for round := 1; round <= maxBattleRounds; round++ {
 		for i, attackerSide := range sides {
 			defenders := otherSidesAlive(sides, i)
-			if len(defenders) == 0 {
-				return round, attackerSide.ownerID, false
-			}
 			for _, bs := range attackerSide.ships {
 				if !shipAlive(bs.ship) {
 					continue
 				}
-				target := pickTarget(defenders)
-				if target == nil {
-					break
+				if len(defenders) == 0 {
+					return round, attackerSide.ownerID, false
 				}
+				targetIndex := randomIntn(len(defenders))
+				target := defenders[targetIndex]
 				FireOn(bs.ship, target.ship, battleStartRange, attackerSide.player, sideOf(sides, target.ownerID).player)
-				// Missiles ignore range; once the magazine is empty they do nothing.
-				if shipAlive(target.ship) {
-					fireMissilesOn(bs.missiles, target.ship)
+				if !shipAlive(target.ship) {
+					defenders = slices.Delete(defenders, targetIndex, targetIndex+1)
+					if len(defenders) == 0 {
+						return round, attackerSide.ownerID, false
+					}
+					if !missilesLoaded(bs.missiles) {
+						continue
+					}
+					targetIndex = randomIntn(len(defenders))
+					target = defenders[targetIndex]
+				}
+				fireMissilesOn(bs.missiles, target.ship)
+				if !shipAlive(target.ship) {
+					defenders = slices.Delete(defenders, targetIndex, targetIndex+1)
+					if len(defenders) == 0 {
+						return round, attackerSide.ownerID, false
+					}
 				}
 			}
 		}
@@ -229,13 +241,6 @@ func otherSidesAlive(sides []*battleSide, attackerIdx int) []*battleShip {
 		}
 	}
 	return live
-}
-
-func pickTarget(defenders []*battleShip) *battleShip {
-	if len(defenders) == 0 {
-		return nil
-	}
-	return defenders[randomIntn(len(defenders))]
 }
 
 func sideOf(sides []*battleSide, ownerID uint) *battleSide {

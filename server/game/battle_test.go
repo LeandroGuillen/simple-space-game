@@ -51,6 +51,61 @@ func addOrbitFleet(g *Game, ownerID uint, star *Star, ships []FleetShip) *Fleet 
 	return fleet
 }
 
+func TestRunBattleTargetsLivingEnemies(t *testing.T) {
+	newShip := func(owner uint, beamDamage int64, missileAmmo int) *battleShip {
+		ship := NewEmptyBattleShip("Test ship")
+		ship.CurrentStructureHP = 1
+		ship.Computer.BeamAttackBonus = 1000
+		ship.MissileEvasion = -1000
+		if beamDamage > 0 {
+			ship.Beams = []Beam{NewBasicBeam(beamDamage)}
+		}
+		bs := &battleShip{ownerID: owner, ship: &ship}
+		if missileAmmo > 0 {
+			bs.missiles = newMissileRacks([]Missile{{Damage: 1, Ammo: missileAmmo}})
+		}
+		return bs
+	}
+
+	for _, name := range []string{"beams", "missiles", "mixed"} {
+		t.Run(name, func(t *testing.T) {
+			const seeds = 1000
+			var roundOneWins, undamaged, expectedAmmo, defendersDestroyed int
+			for seed := int64(0); seed < seeds; seed++ {
+				SetRandomSeed(seed)
+				first, second := newShip(1, 1, 0), newShip(1, 1, 0)
+				switch name {
+				case "missiles":
+					first, second = newShip(1, 0, 1), newShip(1, 0, 1)
+				case "mixed":
+					first, second = newShip(1, 1, 1), newShip(1, 0, 1)
+				}
+				defender1, defender2 := newShip(2, 1, 0), newShip(2, 1, 0)
+				rounds, winner, draw := runBattle([]*battleSide{
+					{ownerID: 1, ships: []*battleShip{first, second}},
+					{ownerID: 2, ships: []*battleShip{defender1, defender2}},
+				})
+				if rounds == 1 && winner == 1 && !draw {
+					roundOneWins++
+				}
+				if shipAlive(first.ship) && shipAlive(second.ship) {
+					undamaged++
+				}
+				if !shipAlive(defender1.ship) && !shipAlive(defender2.ship) {
+					defendersDestroyed++
+				}
+				if !missilesLoaded(first.missiles) && missilesLoaded(second.missiles) == (name == "mixed") {
+					expectedAmmo++
+				}
+			}
+			assert.Equal(t, seeds, roundOneWins, "round-one attacker wins")
+			assert.Equal(t, seeds, undamaged, "battles without defender damage")
+			assert.Equal(t, seeds, defendersDestroyed, "battles with both defenders destroyed")
+			assert.Equal(t, seeds, expectedAmmo, "battles with expected ammo use")
+		})
+	}
+}
+
 func TestResolveStarBattlesIgnoresSingleOwnerStars(t *testing.T) {
 	g := newBattleGame(t)
 	star := contestedStar(g)
