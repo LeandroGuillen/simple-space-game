@@ -14,7 +14,13 @@ import {
 } from '../lib/setup-session-storage';
 import { isAutobuildProject, isBuildingApplicableToPlanet } from '../lib/construction';
 import { isServerDebugEnabled } from '../lib/server-status';
-import { colonyShipArrivalPrompts, hasEligibleColonizationPlanet, type ColonizePrompt } from '../lib/colonization';
+import {
+  colonyShipArrivalPrompts,
+  hasEligibleColonizationPlanet,
+  readyArtificialPlanetSources,
+  readyColonyBasePlanets,
+  type ColonizePrompt,
+} from '../lib/colonization';
 import {
   findPlanet,
   getColonyRows,
@@ -95,6 +101,10 @@ type AppContextValue = {
   state: AppState;
   currentPlayer: () => ReturnType<typeof getPlayerById>;
   colonies: () => ReturnType<typeof getColonyRows>;
+  /** Pending Colony Bases without a queued target; drives the reopen control. */
+  readyColonyBasePlanets: () => number[];
+  /** Pending Artificial Planet sources without a queued target. */
+  readyArtificialPlanetSources: () => number[];
   connect: (serverUrl: string) => Promise<void>;
   ensureConnected: (serverUrl: string) => Promise<void>;
   disconnect: () => void;
@@ -127,6 +137,8 @@ type AppContextValue = {
   closeColonizeModal: () => void;
   selectArtificialPlanetTarget: (sourcePlanetId: number, targetPlanetId: number) => void;
   closeArtificialPlanetModal: () => void;
+  openColonyBasePrompt: () => void;
+  openArtificialPlanetPrompt: () => void;
   selectResearch: (command: SelectResearchCommand) => void;
   buyProduction: (planetId: number) => void;
   cancelBuyProduction: (planetId: number) => void;
@@ -234,6 +246,28 @@ export function AppProvider(props: ParentProps) {
   const colonies = createMemo(() =>
     getColonyRows(state.game, state.pendingCommands, state.session.playerId),
   );
+  const colonyBasesReady = createMemo(() =>
+    readyColonyBasePlanets(state.game, state.session.playerId, state.pendingCommands.colonize),
+  );
+  const artificialPlanetSourcesReady = createMemo(() =>
+    readyArtificialPlanetSources(state.game, state.session.playerId, state.pendingCommands.artificialPlanet),
+  );
+
+  // Rebuild completed-construction prompt state from a loaded game. The
+  // dialogs stay closed; AppShell shows a control that reopens them.
+  function restoreConstructionPrompts(game: GameViewModel, playerId: number) {
+    if (state.showColonizeModal || state.showArtificialPlanetModal) return;
+    setState({
+      pendingColonyBasePlanets: readyColonyBasePlanets(game, playerId, state.pendingCommands.colonize),
+      pendingColonyShipFleets: [],
+      pendingArtificialPlanetSourcePlanets: readyArtificialPlanetSources(
+        game,
+        playerId,
+        state.pendingCommands.artificialPlanet,
+      ),
+      automaticColonizePrompt: false,
+    });
+  }
 
   function clearError() {
     setState('error', '');
@@ -458,6 +492,7 @@ export function AppProvider(props: ParentProps) {
       const rawGame = await client.getGame(gameId);
       const mapped = mapGame(rawGame);
       setState('game', mapped);
+      restoreConstructionPrompts(mapped, playerId);
       setState('debugMode', rawGame.debug === true);
       setBusy(false, 'Game state refreshed');
       const autosaveWarning = autosaveWarnings.get(gameId);
@@ -815,6 +850,28 @@ export function AppProvider(props: ParentProps) {
   function closeArtificialPlanetModal() {
     setState('showArtificialPlanetModal', false);
     setState('pendingArtificialPlanetSourcePlanets', []);
+  }
+
+  function openColonyBasePrompt() {
+    const planets = colonyBasesReady();
+    if (planets.length === 0) return;
+    setState({
+      pendingColonyBasePlanets: planets,
+      pendingColonyShipFleets: [],
+      automaticColonizePrompt: false,
+      showArtificialPlanetModal: false,
+      showColonizeModal: true,
+    });
+  }
+
+  function openArtificialPlanetPrompt() {
+    const sources = artificialPlanetSourcesReady();
+    if (sources.length === 0) return;
+    setState({
+      pendingArtificialPlanetSourcePlanets: sources,
+      showColonizeModal: false,
+      showArtificialPlanetModal: true,
+    });
   }
 
   function beginColonyShipColonization(fleetId: number) {
@@ -1211,6 +1268,8 @@ export function AppProvider(props: ParentProps) {
     state,
     currentPlayer,
     colonies,
+    readyColonyBasePlanets: colonyBasesReady,
+    readyArtificialPlanetSources: artificialPlanetSourcesReady,
     connect,
     ensureConnected,
     disconnect,
@@ -1241,6 +1300,8 @@ export function AppProvider(props: ParentProps) {
     closeColonizeModal,
     selectArtificialPlanetTarget,
     closeArtificialPlanetModal,
+    openColonyBasePrompt,
+    openArtificialPlanetPrompt,
     selectResearch,
     buyProduction,
     cancelBuyProduction,

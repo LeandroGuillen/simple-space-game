@@ -395,6 +395,10 @@ export function AppShell(props: RouteSectionProps) {
     closeColonizeModal,
     selectArtificialPlanetTarget,
     closeArtificialPlanetModal,
+    readyColonyBasePlanets,
+    readyArtificialPlanetSources,
+    openColonyBasePrompt,
+    openArtificialPlanetPrompt,
     clearError,
     clearInfo,
   } = useAppContext();
@@ -1018,6 +1022,18 @@ export function AppShell(props: RouteSectionProps) {
                     </div>
                   </div>
                   <div class="turn-actions">
+                    <Show when={readyColonyBasePlanets().length > 0 && !gameOver()}>
+                      <button type="button" class="secondary-button" onClick={openColonyBasePrompt}
+                        title="A completed Colony Base is waiting for a target planet">
+                        Colony Base ready – choose a planet
+                      </button>
+                    </Show>
+                    <Show when={readyArtificialPlanetSources().length > 0 && !gameOver()}>
+                      <button type="button" class="secondary-button" onClick={openArtificialPlanetPrompt}
+                        title="A completed Artificial Planet Construction is waiting for a target">
+                        Artificial Planet ready – choose a target
+                      </button>
+                    </Show>
                     <Show when={!turnReportDocked()}>
                       <button type="button" class="secondary-button" onClick={() => setShowTurnReport(true)}
                         title="Show what happened last turn">

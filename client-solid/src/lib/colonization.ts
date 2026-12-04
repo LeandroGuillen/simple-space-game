@@ -1,5 +1,6 @@
+import type { ArtificialPlanetCommand, ColonizeCommand } from "./types/commands";
 import type { FleetViewModel, GameViewModel } from "./types/domain";
-import { isPlanetSuitableForColonization } from "./utils";
+import { isArtificialPlanetTarget, isPlanetSuitableForColonization } from "./utils";
 
 export type ColonizePrompt = {
   fleetId: number;
@@ -94,4 +95,62 @@ export function colonyShipArrivalPrompts(
   }
 
   return [...prompts.values()];
+}
+
+function planetById(game: GameViewModel, planetId: number) {
+  for (const star of game.galaxy.stars) {
+    const planet = star.planets.find((candidate) => candidate.id === planetId);
+    if (planet) return planet;
+  }
+  return undefined;
+}
+
+/**
+ * Colony Bases the server still holds for this player that have no queued
+ * target yet. Built from the loaded game, so the prompt survives Close and reloads.
+ */
+export function readyColonyBasePlanets(
+  game: GameViewModel | null,
+  playerId: number,
+  colonizeCommands: ColonizeCommand[] = [],
+): number[] {
+  if (!game) return [];
+  const ready = (game.pendingColonyBases[playerId] ?? []).filter((planetId) => {
+    const source = planetById(game, planetId);
+    return (
+      source != null &&
+      source.owner === playerId &&
+      hasEligibleColonizationPlanet(game, source.parentStar)
+    );
+  });
+  // A base-only colonize order consumes the newest base in the target's system,
+  // matching the server's choice.
+  for (const command of colonizeCommands) {
+    if (command.fleet_id != null) continue;
+    const targetStar = planetById(game, command.planet_id)?.parentStar;
+    for (let index = ready.length - 1; index >= 0; index--) {
+      if (planetById(game, ready[index])?.parentStar === targetStar) {
+        ready.splice(index, 1);
+        break;
+      }
+    }
+  }
+  return ready;
+}
+
+/** Completed Artificial Planet Constructions still waiting for a target. */
+export function readyArtificialPlanetSources(
+  game: GameViewModel | null,
+  playerId: number,
+  artificialPlanetCommands: ArtificialPlanetCommand[] = [],
+): number[] {
+  if (!game) return [];
+  const queued = new Set(artificialPlanetCommands.map((command) => command.source_planet_id));
+  return (game.pendingArtificialPlanets[playerId] ?? []).filter((planetId) => {
+    if (queued.has(planetId)) return false;
+    const source = planetById(game, planetId);
+    if (!source || source.owner !== playerId) return false;
+    const star = game.galaxy.stars.find((candidate) => candidate.id === source.parentStar);
+    return Boolean(star?.planets.some(isArtificialPlanetTarget));
+  });
 }

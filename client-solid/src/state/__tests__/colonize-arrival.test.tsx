@@ -430,3 +430,101 @@ describe("colony ship arrival prompts", () => {
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
   });
 });
+
+function submittedTurnBodies() {
+  return vi.mocked(fetch).mock.calls
+    .filter(([input, init]) => String(input).endsWith("/turn") && init?.method === "POST")
+    .map(([, init]) => JSON.parse(String(init?.body)));
+}
+
+describe("completed construction prompts after Close or reload", () => {
+  const colonyBaseGame = (pending: Record<number, number[]> = { 1: [101] }) => game({
+    stars: [star(1, "Alpha", [{ environment: 0, owner: 1 }, 0, 3]), star(2, "Beta")],
+    pendingColonyBases: pending,
+  });
+
+  it("restores Colony Base prompt state from a loaded game and keeps a reopen control after Close", async () => {
+    const { context } = await setup(colonyBaseGame());
+
+    // Loading never auto-opens, but the prompt state and the control are restored.
+    expect(context.state.showColonizeModal).toBe(false);
+    expect(context.state.pendingColonyBasePlanets).toEqual([101]);
+    expect(context.readyColonyBasePlanets()).toEqual([101]);
+    const reopen = await screen.findByRole("button", { name: "Colony Base ready – choose a planet" });
+
+    fireEvent.click(reopen);
+    expect(context.state.showColonizeModal).toBe(true);
+    await waitFor(() => expect(screen.getByText("Colony Base Ready")).toBeTruthy());
+    expect(document.querySelectorAll(".colonize-planet-card.is-eligible")).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(context.state.showColonizeModal).toBe(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // Still available for the rest of the turn.
+    fireEvent.click(screen.getByRole("button", { name: "Colony Base ready – choose a planet" }));
+    await waitFor(() => expect(screen.getByText("Colony Base Ready")).toBeTruthy());
+    fireEvent.click(screen.getByText("Alpha 3").closest("button")!);
+    expect(context.state.pendingCommands.colonize).toEqual([{ planet_id: 103 }]);
+    expect(context.state.showColonizeModal).toBe(false);
+    expect(screen.queryByRole("button", { name: "Colony Base ready – choose a planet" })).toBeNull();
+
+    await context.endTurn();
+    expect(submittedTurnBodies().at(-1)?.commands?.colonize).toEqual({ planet_id: 103 });
+  });
+
+  it("rebuilds the Colony Base prompt on refresh after the turn-advance popup was closed", async () => {
+    const { context, games, advance } = await setup(game({ stars: colonyBaseGame().galaxy.stars }));
+    expect(screen.queryByRole("button", { name: "Colony Base ready – choose a planet" })).toBeNull();
+
+    await advance(colonyBaseGame());
+    expect(context.state.showColonizeModal).toBe(true);
+    context.closeColonizeModal();
+    expect(context.state.pendingColonyBasePlanets).toEqual([]);
+    expect(await screen.findByRole("button", { name: "Colony Base ready – choose a planet" })).toBeTruthy();
+
+    games.set("g", colonyBaseGame());
+    await context.refreshGame();
+    expect(context.state.showColonizeModal).toBe(false);
+    expect(context.state.pendingColonyBasePlanets).toEqual([101]);
+
+    context.openColonyBasePrompt();
+    expect(context.state.showColonizeModal).toBe(true);
+    expect(context.state.pendingColonyBasePlanets).toEqual([101]);
+    expect(context.state.pendingColonyShipFleets).toEqual([]);
+  });
+
+  it("restores Artificial Planet prompt state from a loaded game and keeps a reopen control after Close", async () => {
+    const { context } = await setup(game({
+      stars: [star(1, "Alpha", [{ environment: 0, owner: 1 }, 1]), star(2, "Beta")],
+      pendingArtificialPlanets: { 1: [101] },
+    }));
+
+    expect(context.state.showArtificialPlanetModal).toBe(false);
+    expect(context.state.pendingArtificialPlanetSourcePlanets).toEqual([101]);
+    fireEvent.click(await screen.findByRole("button", { name: "Artificial Planet ready – choose a target" }));
+    expect(context.state.showArtificialPlanetModal).toBe(true);
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Select Artificial Planet Target" })).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(context.state.showArtificialPlanetModal).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Artificial Planet ready – choose a target" }));
+    await waitFor(() => expect(screen.getByText("Alpha 2")).toBeTruthy());
+    fireEvent.click(screen.getByText("Alpha 2").closest("button")!);
+    expect(context.state.pendingCommands.artificialPlanet).toEqual([{ source_planet_id: 101, target_planet_id: 102 }]);
+    expect(screen.queryByRole("button", { name: "Artificial Planet ready – choose a target" })).toBeNull();
+
+    await context.endTurn();
+    expect(submittedTurnBodies().at(-1)?.commands?.artificial_planet).toEqual({ source_planet_id: 101, target_planet_id: 102 });
+  });
+
+  it("shows no control for bases on lost planets or systems without targets", async () => {
+    const { context } = await setup(game({
+      stars: [star(1, "Alpha", [{ environment: 0, owner: 2 }, 0]), star(2, "Beta", [{ environment: 0, owner: 1 }, 1])],
+      pendingColonyBases: { 1: [101, 201] },
+    }));
+    expect(context.state.pendingColonyBasePlanets).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Colony Base ready – choose a planet" })).toBeNull();
+  });
+});
