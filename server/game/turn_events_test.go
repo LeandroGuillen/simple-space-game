@@ -1,6 +1,7 @@
 package game
 
 import (
+	"encoding/json"
 	"errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -56,6 +57,48 @@ func TestTurnEventsForProductionResearchArrivalAndPrivacy(t *testing.T) {
 		assert.Equal(t, defender.ID, event.Owner)
 	}
 }
+
+func TestResearchCompletionTurnEvent(t *testing.T) {
+	const physicsReport = "Research completed: Physics (Laser Cannon, Laser Rifle, Space Scanner)"
+	for _, tc := range []struct {
+		name, selection, savedProject, want string
+	}{
+		{name: "bundled", selection: "Physics", want: physicsReport},
+		{
+			name:         "saved bundle",
+			savedProject: `{"subject":"Physics","level_name":"Physics","tech_names":["Laser Cannon","Laser Rifle","Space Scanner"]}`,
+			want:         physicsReport,
+		},
+		{name: "single tech", selection: "Hydroponic Farm", want: "Research completed: Hydroponic Farm"},
+		{name: "hyper advanced", selection: "Hyper Advanced Construction", want: "Research completed: Hyper Advanced Construction"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newTestGame(t)
+			player := g.Players[0]
+			player.ResearchPoints = 1_000_000
+			if tc.selection == "Hyper Advanced Construction" {
+				researchSubject(g, player, "Construction")
+			}
+			var commands Commands
+			if tc.savedProject != "" {
+				require.NoError(t, json.Unmarshal([]byte(tc.savedProject), &player.CurrentResearch))
+			} else {
+				commands.SelectResearch = &SelectResearchCommand{TechName: tc.selection}
+			}
+
+			require.NoError(t, g.Turn(player.ID, commands))
+
+			var researchEvents []string
+			for _, event := range g.TurnEvents {
+				if event.Kind == "research" && event.Owner == player.ID {
+					researchEvents = append(researchEvents, event.Text)
+				}
+			}
+			assert.Equal(t, []string{tc.want}, researchEvents)
+		})
+	}
+}
+
 func TestTurnEventsRestoreAfterFailedTurn(t *testing.T) {
 	g := newTestGame(t)
 	g.TurnEvents = []TurnEvent{{Owner: 1, Kind: "old", Text: "previous"}}

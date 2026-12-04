@@ -813,7 +813,14 @@ func (g *Game) applyPlayerTurn(playerID uint, commands Commands) error {
 		return err
 	}
 	if research != nil && player.CurrentResearch == nil {
-		g.recordTurnEvent(TurnEvent{Owner: playerID, Kind: "research", Text: "Research completed: " + research.TechName})
+		name := research.TechName
+		if name == "" {
+			name = research.LevelName
+			if len(research.TechNames) > 0 {
+				name += " (" + strings.Join(research.TechNames, ", ") + ")"
+			}
+		}
+		g.recordTurnEvent(TurnEvent{Owner: playerID, Kind: "research", Text: "Research completed: " + name})
 	}
 	return nil
 }
