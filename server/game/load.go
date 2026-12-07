@@ -110,6 +110,7 @@ func HydrateLoadedGame(g *Game, resources *ResourceManager) {
 	// An eliminated empire has no ships. Older saves may still hold some,
 	// including in a pending tactical battle.
 	g.removeShipsOfEliminatedEmpires()
+	g.checkPendingTacticalBattleEnds()
 	g.mu = &sync.RWMutex{}
 }
 

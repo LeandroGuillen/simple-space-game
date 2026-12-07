@@ -97,6 +97,7 @@ export type ApiTacticalBattle = {
   turn_order: number[];
   turn_index: number;
   human_owner_ids: number[];
+  peace_partner_ids?: number[];
   winner_owner_id?: number;
   draw?: boolean;
   events: ApiBattleEvent[];
@@ -186,6 +187,11 @@ export function isMissileFire(event: Pick<ApiBattleEvent, 'type' | 'weapon_kind'
   return event.type === 'fire' && event.weapon_kind === 'missile';
 }
 
+/** Whether an owner is hostile to the player this battle view belongs to. */
+export function isBattleEnemy(battle: ApiTacticalBattle, playerId: number, ownerId: number): boolean {
+  return ownerId !== playerId && !battle.peace_partner_ids?.includes(ownerId);
+}
+
 /** Nearest enemy in combat by grid (Chebyshev) distance, lowest id on ties. */
 export function nearestEnemyShip(
   battle: ApiTacticalBattle,
@@ -194,7 +200,7 @@ export function nearestEnemyShip(
   let best: ApiTacticalShip | null = null;
   let bestDist = Number.POSITIVE_INFINITY;
   for (const other of battle.ships) {
-    if (!shipInCombat(other) || other.owner_id === ship.owner_id) continue;
+    if (!shipInCombat(other) || !isBattleEnemy(battle, ship.owner_id, other.owner_id)) continue;
     const dist = Math.max(Math.abs(other.x - ship.x), Math.abs(other.y - ship.y));
     if (dist < bestDist || (dist === bestDist && best && other.id < best.id)) {
       best = other;

@@ -111,6 +111,10 @@ type TacticalBattle struct {
 	TurnIndex int             `json:"turn_index"` // position in TurnOrder of the acting ship
 
 	HumanOwnerIDs []uint `json:"human_owner_ids"`
+	// NonHostilePairs records the exceptions to free-for-all combat at deployment.
+	NonHostilePairs [][2]uint `json:"non_hostile_pairs,omitempty"`
+	// PeacePartnerIDs is populated only in a battle view for the requesting owner.
+	PeacePartnerIDs []uint `json:"peace_partner_ids,omitempty"`
 
 	WinnerOwnerID uint `json:"winner_owner_id,omitempty"`
 	Draw          bool `json:"draw,omitempty"`

@@ -23,6 +23,7 @@ import {
   formatMissileRack,
   formatShieldStrength,
   hasRetreatedShips,
+  isBattleEnemy,
   nearestEnemyShip,
   shipInCombat,
 } from "../lib/types/battle";
@@ -92,10 +93,17 @@ export function BattlePage() {
   const canAct = createMemo(
     () => isMyTurn() && !requestBusy() && !animating(),
   );
-  const fireBlockedReason = createMemo(() => fireDisabledReason(activeShip()));
+  const nearestTarget = createMemo(() => {
+    const current = battle();
+    const ship = activeShip();
+    return current && ship && isMyTurn() ? nearestEnemyShip(current, ship) : null;
+  });
+  const fireBlockedReason = createMemo(() =>
+    fireDisabledReason(activeShip()) || (isMyTurn() && !nearestTarget() ? "No enemy targets" : ""),
+  );
   const canFire = createMemo(() => {
     const ship = activeShip();
-    return canAct() && !!ship && canShipFire(ship);
+    return canAct() && !!ship && canShipFire(ship) && !!nearestTarget();
   });
   const canRetreat = () => canAct() && !!activeShip()?.retreat_destination_star_id;
   const retreatHint = () => {
@@ -110,6 +118,10 @@ export function BattlePage() {
     const inspected = battle()?.ships.find((ship) => ship.id === inspectedShipId());
     return inspected && shipInCombat(inspected) ? inspected : activeShip();
   });
+  const shipSide = (current: ApiTacticalBattle, ship: ApiTacticalShip) => {
+    if (ship.owner_id === playerId()) return "Your";
+    return isBattleEnemy(current, playerId(), ship.owner_id) ? "Enemy" : "Treaty partner";
+  };
 
   const statusLine = createMemo(() => {
     const current = battle();
@@ -121,7 +133,7 @@ export function BattlePage() {
     }
     const ship = activeShip();
     if (!ship) return `Round ${current.round}`;
-    const side = ship.owner_id === playerId() ? "Your" : "Enemy";
+    const side = shipSide(current, ship);
     return `Round ${current.round} — ${side} ship: ${ship.name}`;
   });
 
@@ -185,11 +197,8 @@ export function BattlePage() {
 
   // Fire button: shoot the nearest enemy; clicking an enemy picks a target.
   function fireAtNearest() {
-    const current = battle();
-    const ship = activeShip();
-    if (!current || !ship || !canFire()) return;
-    const target = nearestEnemyShip(current, ship);
-    if (target) {
+    const target = nearestTarget();
+    if (canFire() && target) {
       void act({ type: "fire", target_id: target.id });
     }
   }
@@ -286,11 +295,7 @@ export function BattlePage() {
       <div class="battle-hud">
         <section class="battle-hud-panel" aria-label="Ship">
           <h3 class="battle-hud-title">
-            {hudShip()
-              ? hudShip()!.owner_id === playerId()
-                ? "Your Ship"
-                : "Enemy Ship"
-              : "Ship"}
+            {hudShip() && battle() ? `${shipSide(battle()!, hudShip()!)} ship` : "Ship"}
           </h3>
           <Show when={hudShip()} fallback={<p class="battle-ship-sub">—</p>}>
             <p

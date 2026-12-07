@@ -3,6 +3,7 @@ package game
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	. "ssg/model"
 )
@@ -72,13 +73,18 @@ func battleInvolves(report *BattleReport, ownerID uint) bool {
 	return false
 }
 
+func battleFoughtBetween(report *BattleReport, a, b uint) bool {
+	return report != nil && battleInvolves(report, a) && battleInvolves(report, b) &&
+		!slices.Contains(report.NonHostilePairs, [2]uint{min(a, b), max(a, b)})
+}
+
 // RecentBattlesBetween counts battles fought between a and b in the last
 // RelationBattleWindowTurns turns up to currentTurn.
 func RecentBattlesBetween(reports []*BattleReport, a, b uint, currentTurn float64) int {
 	now := turnIndex(currentTurn)
 	count := 0
 	for _, report := range reports {
-		if report == nil || !battleInvolves(report, a) || !battleInvolves(report, b) {
+		if !battleFoughtBetween(report, a, b) {
 			continue
 		}
 		age := now - turnIndex(report.Turn)
@@ -133,7 +139,7 @@ func PeacePolicyInputFor(selfID, otherID uint, currentTurn float64, myColonies, 
 	in := PeacePolicyInput{MyColonies: myColonies, TheirColonies: theirColonies}
 	var last *BattleReport
 	for _, report := range reports {
-		if report == nil || !battleInvolves(report, selfID) || !battleInvolves(report, otherID) {
+		if !battleFoughtBetween(report, selfID, otherID) {
 			continue
 		}
 		if last == nil || turnIndex(report.Turn) > turnIndex(last.Turn) ||

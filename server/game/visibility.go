@@ -1,6 +1,7 @@
 package game
 
 import (
+	"slices"
 	"ssg/model"
 )
 
@@ -317,7 +318,11 @@ func filterBattleReportsForPlayer(reports []*model.BattleReport, playerID uint) 
 		}
 		for _, side := range report.Sides {
 			if side.OwnerID == playerID {
-				out = append(out, copyBattleReport(report))
+				view := copyBattleReport(report)
+				view.NonHostilePairs = slices.DeleteFunc(view.NonHostilePairs, func(pair [2]uint) bool {
+					return pair[0] != playerID && pair[1] != playerID
+				})
+				out = append(out, view)
 				break
 			}
 		}

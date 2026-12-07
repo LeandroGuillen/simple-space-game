@@ -9,6 +9,7 @@ import {
   canShipFire,
   currentBattleShip,
   hasRetreatedShips,
+  isBattleEnemy,
   isMissileFire,
   shipInCombat,
 } from '../../lib/types/battle';
@@ -363,7 +364,7 @@ export class BattleScene extends Phaser.Scene {
     const active = currentBattleShip(this.battle);
     if (!active || active.owner_id !== this.config.playerId) return;
 
-    const isEnemy = hovered && hovered.owner_id !== this.config.playerId;
+    const isEnemy = hovered && isBattleEnemy(this.battle, this.config.playerId, hovered.owner_id);
     const canShoot = isEnemy && canShipFire(active);
     const dist = Math.max(Math.abs(cell.x - active.x), Math.abs(cell.y - active.y));
     const canMove = !hovered && dist > 0 && dist <= active.moves_left;
@@ -387,17 +388,15 @@ export class BattleScene extends Phaser.Scene {
     if (!cell) return;
 
     const clicked = this.livingShipAt(cell.x, cell.y);
-    if (clicked && clicked.owner_id !== this.config.playerId) {
-      if (canShipFire(active)) {
+    if (clicked) {
+      if (isBattleEnemy(this.battle, this.config.playerId, clicked.owner_id) && canShipFire(active)) {
         this.config.onIntent({ type: 'fire', targetId: clicked.id });
       }
       return;
     }
-    if (!clicked) {
-      const dist = Math.max(Math.abs(cell.x - active.x), Math.abs(cell.y - active.y));
-      if (dist > 0 && dist <= active.moves_left) {
-        this.config.onIntent({ type: 'move', x: cell.x, y: cell.y });
-      }
+    const dist = Math.max(Math.abs(cell.x - active.x), Math.abs(cell.y - active.y));
+    if (dist > 0 && dist <= active.moves_left) {
+      this.config.onIntent({ type: 'move', x: cell.x, y: cell.y });
     }
   }
 

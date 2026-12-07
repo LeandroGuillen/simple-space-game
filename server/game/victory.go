@@ -110,9 +110,8 @@ func (g *Game) hasActiveTacticalBattle() bool {
 
 // removeEliminatedShips removes every ship and fleet owned by an eliminated
 // empire, in orbit or in transit. Its ships in pending tactical battles are
-// lost first; a battle left with a single side ends as that side's victory,
-// and a battle with several sides left carries on without them. It reports
-// whether anything was removed.
+// lost first. The battle continues while opposing sides remain, and a sole
+// surviving side wins. It reports whether anything was removed.
 func (g *Game) removeEliminatedShips(ownerID uint) bool {
 	removed := false
 	for _, b := range append([]*model.TacticalBattle(nil), g.PendingBattles...) {

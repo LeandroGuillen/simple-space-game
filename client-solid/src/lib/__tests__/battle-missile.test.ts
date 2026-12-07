@@ -52,6 +52,14 @@ describe('missile HUD helpers', () => {
     } as ApiTacticalBattle;
     expect(nearestEnemyShip(battle, shooter)?.id).toBe(4);
   });
+
+  it('skips a closer treaty partner when picking a target', () => {
+    const shooter = { id: 1, owner_id: 1, x: 0, y: 0 } as ApiTacticalShip;
+    const partner = { id: 2, owner_id: 2, x: 1, y: 0 } as ApiTacticalShip;
+    const enemy = { id: 3, owner_id: 3, x: 2, y: 0 } as ApiTacticalShip;
+    const battle = { ships: [shooter, partner, enemy], peace_partner_ids: [2] };
+    expect(nearestEnemyShip(battle as ApiTacticalBattle, shooter)).toBe(enemy);
+  });
 });
 
 describe('ship editor weapon slot', () => {

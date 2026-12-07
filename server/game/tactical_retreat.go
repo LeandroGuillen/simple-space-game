@@ -1,6 +1,9 @@
 package game
 
-import . "ssg/model"
+import (
+	"slices"
+	. "ssg/model"
+)
 
 func (g *Game) tacticalRetreatDestination(b *TacticalBattle, ship *TacticalShip) uint {
 	battleStar, err := g.getStar(b.StarID)
@@ -33,9 +36,14 @@ func (g *Game) tacticalRetreatDestination(b *TacticalBattle, ship *TacticalShip)
 
 func (g *Game) tacticalBattleForPlayer(b *TacticalBattle, playerID uint) *TacticalBattle {
 	view := copyTacticalBattle(b)
+	view.NonHostilePairs = nil
+	view.PeacePartnerIDs = nil
 	for _, ship := range view.Ships {
 		if ship != nil && ship.OwnerID != playerID {
 			ship.RetreatDestinationStarID = 0
+			if !slices.Contains(view.PeacePartnerIDs, ship.OwnerID) && g.peaceTreatyBetween(playerID, ship.OwnerID) {
+				view.PeacePartnerIDs = append(view.PeacePartnerIDs, ship.OwnerID)
+			}
 		}
 	}
 	// Preview availability for the acting owner without storing an order.

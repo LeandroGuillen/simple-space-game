@@ -3,6 +3,7 @@ package game
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	. "ssg/model"
 )
@@ -75,6 +76,7 @@ func (g *Game) createTacticalBattle(starID uint, fleets []*Fleet) *TacticalBattl
 		placeSide(battle, shipsByOwner[ownerID], sideIndex)
 		battle.Ships = append(battle.Ships, shipsByOwner[ownerID]...)
 	}
+	battle.NonHostilePairs = g.nonHostileBattlePairs(ownerOrder, tacticalArmedOwners(battle))
 
 	battle.TurnOrder = initiativeOrder(battle.Ships)
 	for _, ts := range battle.Ships {
@@ -385,6 +387,9 @@ func (g *Game) fireTacticalShip(b *TacticalBattle, ship *TacticalShip, targetID 
 	if target.OwnerID == ship.OwnerID {
 		return fmt.Errorf("cannot fire on a friendly ship")
 	}
+	if g.peaceTreatyBetween(ship.OwnerID, target.OwnerID) {
+		return fmt.Errorf("cannot fire on a ship protected by a peace treaty")
+	}
 
 	attacker, _ := g.getPlayer(ship.OwnerID)
 	defender, _ := g.getPlayer(target.OwnerID)
@@ -465,7 +470,7 @@ func (g *Game) checkTacticalBattleEnd(b *TacticalBattle) bool {
 		return true
 	}
 	owners := b.OwnersWithLiveShips()
-	if len(owners) > 1 {
+	if len(owners) > 1 && g.hasBattleOpponents(owners, tacticalArmedOwners(b)) {
 		return false
 	}
 	winner := uint(0)
@@ -474,6 +479,16 @@ func (g *Game) checkTacticalBattleEnd(b *TacticalBattle) bool {
 	}
 	g.finishTacticalBattle(b, winner, winner == 0)
 	return true
+}
+
+// Recheck pending battles when diplomacy may have changed. Use a snapshot
+// because finishing a battle removes it and releases postponed invasions.
+func (g *Game) checkPendingTacticalBattleEnds() {
+	for _, battle := range append([]*TacticalBattle(nil), g.PendingBattles...) {
+		if battle != nil {
+			g.checkTacticalBattleEnd(battle)
+		}
+	}
 }
 
 // finishTacticalBattle reconciles survivors back into their fleets, records a
@@ -508,6 +523,9 @@ func (g *Game) finishTacticalBattle(b *TacticalBattle, winnerOwnerID uint, draw 
 	fleetIDs := []uint{}
 	seenFleet := map[uint]bool{}
 	for _, ts := range b.Ships {
+		if ts == nil {
+			continue
+		}
 		if _, ok := byOwner[ts.OwnerID]; !ok {
 			ownerOrder = append(ownerOrder, ts.OwnerID)
 		}
@@ -529,6 +547,7 @@ func (g *Game) finishTacticalBattle(b *TacticalBattle, winnerOwnerID uint, draw 
 		}
 	}
 	sort.Slice(ownerOrder, func(i, j int) bool { return ownerOrder[i] < ownerOrder[j] })
+	report.NonHostilePairs = g.tacticalReportNonHostilePairs(b, ownerOrder)
 
 	for _, ownerID := range ownerOrder {
 		side := BattleSide{OwnerID: ownerID, OriginalShips: []FleetShip{}, SurvivingShips: []FleetShip{}}
@@ -577,6 +596,35 @@ func (g *Game) finishTacticalBattle(b *TacticalBattle, winnerOwnerID uint, draw 
 	// MoO2: ground invasions wait for the orbital fight. Release any Invade
 	// orders that were postponed for this star now that fleets are reconciled.
 	g.releasePostponedInvasionsAtStar(b.StarID)
+}
+
+// Peace can take effect between deployment and the first tactical action.
+// Keep earlier combat in the record if either side already fired.
+func (g *Game) tacticalReportNonHostilePairs(b *TacticalBattle, owners []uint) [][2]uint {
+	pairs := cloneSlice(b.NonHostilePairs)
+	current := g.nonHostileBattlePairs(owners, tacticalArmedOwners(b))
+	if len(current) == 0 {
+		return pairs
+	}
+	shipOwners := make(map[uint]uint, len(b.Ships))
+	for _, ship := range b.Ships {
+		if ship != nil {
+			shipOwners[ship.ID] = ship.OwnerID
+		}
+	}
+	fired := map[[2]uint]bool{}
+	for _, event := range b.Events {
+		if event.Type == "fire" {
+			a, target := shipOwners[event.ShipID], shipOwners[event.TargetID]
+			fired[[2]uint{min(a, target), max(a, target)}] = true
+		}
+	}
+	for _, pair := range current {
+		if !fired[pair] && !slices.Contains(pairs, pair) {
+			pairs = append(pairs, pair)
+		}
+	}
+	return pairs
 }
 
 // fleetShipFor recovers the original FleetShip a tactical ship came from. The
@@ -634,7 +682,7 @@ func (g *Game) runAIUntilHumanOrEnd(b *TacticalBattle) {
 // ships fire from wherever the move left them while they have ammo; once
 // empty they only move.
 func (g *Game) aiActivate(b *TacticalBattle, ship *TacticalShip) {
-	target := nearestEnemy(b, ship)
+	target := g.nearestEnemy(b, ship)
 	if target != nil {
 		aiMoveToward(b, ship, target, g)
 		if (len(ship.Beams) > 0 || missilesLoaded(ship.Missiles)) && !ship.HasFired {
@@ -646,11 +694,25 @@ func (g *Game) aiActivate(b *TacticalBattle, ship *TacticalShip) {
 	}
 }
 
-func nearestEnemy(b *TacticalBattle, ship *TacticalShip) *TacticalShip {
+// tacticalArmedOwners uses the deployed roster. Expending ammunition or
+// losing a warship does not change which owners brought weapons to battle.
+// An empty map lets unarmed battles from before v0.29.2 play out normally.
+func tacticalArmedOwners(b *TacticalBattle) map[uint]bool {
+	armed := map[uint]bool{}
+	for _, ship := range b.Ships {
+		if ship != nil && (len(ship.Beams) > 0 || len(ship.Missiles) > 0) {
+			armed[ship.OwnerID] = true
+		}
+	}
+	return armed
+}
+
+func (g *Game) nearestEnemy(b *TacticalBattle, ship *TacticalShip) *TacticalShip {
+	armed := tacticalArmedOwners(b)
 	var best *TacticalShip
 	bestDist := int64(1 << 30)
 	for _, ts := range b.Ships {
-		if !ts.InCombat() || ts.OwnerID == ship.OwnerID {
+		if !ts.InCombat() || !g.battleOpponents(ship.OwnerID, ts.OwnerID, armed) {
 			continue
 		}
 		d := chebyshev(ship.X, ship.Y, ts.X, ts.Y)
@@ -700,6 +762,9 @@ func sign(v int) int {
 func (g *Game) autoResolveLeftoverBattles() {
 	for len(g.PendingBattles) > 0 {
 		b := g.PendingBattles[0]
+		if b != nil && b.Status == TacticalBattleActive && g.checkTacticalBattleEnd(b) {
+			continue
+		}
 		humans := b.HumanOwnerIDs
 		b.HumanOwnerIDs = nil
 		g.runAIUntilHumanOrEnd(b)

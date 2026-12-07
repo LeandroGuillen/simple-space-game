@@ -81,10 +81,11 @@ func TestRunBattleTargetsLivingEnemies(t *testing.T) {
 					first, second = newShip(1, 1, 1), newShip(1, 0, 1)
 				}
 				defender1, defender2 := newShip(2, 1, 0), newShip(2, 1, 0)
-				rounds, winner, draw := runBattle([]*battleSide{
+				sides := []*battleSide{
 					{ownerID: 1, ships: []*battleShip{first, second}},
 					{ownerID: 2, ships: []*battleShip{defender1, defender2}},
-				})
+				}
+				rounds, winner, draw := (&Game{}).runBattle(sides, battleArmedOwners(sides))
 				if rounds == 1 && winner == 1 && !draw {
 					roundOneWins++
 				}

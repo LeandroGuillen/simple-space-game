@@ -38,8 +38,7 @@ func setContactFieldJSON(t *testing.T, g *Game, a, b uint, field string, value a
 	t.Fatalf("player %d has no contact with %d", a, b)
 }
 
-// signPeace records a peace treaty on both sides (what slice 4 will do when
-// peace is accepted).
+// signPeace records a peace treaty on both sides.
 func signPeace(t *testing.T, g *Game, a, b uint) {
 	t.Helper()
 	setContactFieldJSON(t, g, a, b, "peace_treaty", true)
@@ -172,31 +171,278 @@ func TestAutoDeclaredWarIsDatedThisTurn(t *testing.T) {
 	assert.Len(t, warEvents(g), 2)
 }
 
-func TestTreatyPartnerSitsOutThreeWayBattle(t *testing.T) {
+func threeWayTreatyGame(t *testing.T) (*Game, *Star) {
+	t.Helper()
 	g := multiPlayerGame(t, 3, 30)
 	for _, p := range g.Players {
 		p.IsHuman = false
 	}
 	star := emptyStarAwayFrom(t, g)
-	armHumanGunboat(t, g, star)
-	for owner := uint(2); owner <= 3; owner++ {
-		addOrbitFleet(g, owner, star, []FleetShip{{Type: "colony_ship", Name: "Civvie"}})
-	}
 	meet(t, g, 1, 2)
 	meet(t, g, 1, 3)
 	meet(t, g, 2, 3)
 	signPeace(t, g, 1, 2)
+	return g, star
+}
+
+func reportOwners(report *BattleReport) []uint {
+	sides := []uint{}
+	for _, side := range report.Sides {
+		sides = append(sides, side.OwnerID)
+	}
+	return sides
+}
+
+func TestTreatyBystanderDoesNotStopWar(t *testing.T) {
+	for _, bystander := range []bool{false, true} {
+		g, star := threeWayTreatyGame(t)
+		signPeace(t, g, 1, 3)
+		goToWar(t, g, 2, 3)
+		armLeftoverGunboat(t, g, 2, star)
+		armLeftoverGunboat(t, g, 3, star)
+		var fleet *Fleet
+		if bystander {
+			fleet = addOrbitFleet(g, 1, star, []FleetShip{{Type: "colony_ship", Name: "Bystander"}})
+			// A human bystander should not turn the AI fight into a tactical battle.
+			g.Players[0].IsHuman = true
+		}
+		reports := g.resolveStarBattles()
+		require.Len(t, reports, 1, "empires 2 and 3 fight with bystander present=%v", bystander)
+		assert.Equal(t, []uint{2, 3}, reportOwners(reports[0]))
+		assert.Empty(t, g.PendingBattles)
+		assert.Empty(t, warEvents(g))
+		if fleet != nil {
+			assert.Contains(t, g.Fleets, fleet)
+		}
+	}
+}
+
+func TestTreatyPartnerJoinsItsOwnWar(t *testing.T) {
+	for name, human := range battleModes {
+		t.Run(name, func(t *testing.T) {
+			g, star := threeWayTreatyGame(t)
+			g.Players[0].IsHuman = human
+			armHumanGunboat(t, g, star)
+			armLeftoverGunboat(t, g, 2, star)
+			armLeftoverGunboat(t, g, 3, star)
+			goToWar(t, g, 2, 3)
+
+			reports := g.resolveStarBattles()
+			if human {
+				assert.Empty(t, reports)
+				require.Len(t, g.PendingBattles, 1)
+				assert.ElementsMatch(t, []uint{1, 2, 3}, g.PendingBattles[0].OwnersWithLiveShips())
+			} else {
+				require.Len(t, reports, 1)
+				assert.Equal(t, []uint{1, 2, 3}, reportOwners(reports[0]))
+			}
+			assert.Equal(t, map[uint]bool{2: false, 3: true}, warsJSON(t, g.Players[0]))
+			assert.Equal(t, map[uint]bool{1: false, 3: true}, warsJSON(t, g.Players[1]))
+			assert.Equal(t, true, contactJSON(t, g, 1, 2)["peace_treaty"])
+			var declarations [][2]uint
+			for _, event := range g.TurnEvents {
+				if event.Kind == TurnEventDeclaredWar {
+					declarations = append(declarations, [2]uint{event.Owner, event.OtherID})
+				}
+			}
+			assert.ElementsMatch(t, [][2]uint{{1, 3}, {3, 1}}, declarations)
+		})
+	}
+}
+
+func TestUnarmedPairDoesNotJoinThroughTreatyPartner(t *testing.T) {
+	g, star := threeWayTreatyGame(t)
+	armHumanGunboat(t, g, star)
+	for owner := uint(2); owner <= 3; owner++ {
+		addOrbitFleet(g, owner, star, []FleetShip{{Type: "colony_ship", Name: "Civilian"}})
+	}
+	reports := g.resolveStarBattles()
+	require.Len(t, reports, 1)
+	assert.Equal(t, []uint{1, 3}, reportOwners(reports[0]))
+	assert.Equal(t, map[uint]bool{1: false, 3: false}, warsJSON(t, g.Players[1]))
+}
+
+func TestUnarmedPairDoesNotDeclareWarThroughBattleWithArmedThird(t *testing.T) {
+	g, star := gateGame(t, false)
+	g.Players = append(g.Players, &Player{ID: 3, Name: "Third"})
+	addOrbitFleet(g, 3, star, []FleetShip{{Type: "colony_ship", Name: "Civilian"}})
+	meet(t, g, 1, 3)
+	meet(t, g, 2, 3)
 
 	reports := g.resolveStarBattles()
 	require.Len(t, reports, 1)
-	sides := []uint{}
-	for _, side := range reports[0].Sides {
-		sides = append(sides, side.OwnerID)
+	assert.Equal(t, []uint{1, 2, 3}, reportOwners(reports[0]))
+	assert.Equal(t, map[uint]bool{2: true, 3: true}, warsJSON(t, g.Players[0]))
+	assert.Equal(t, map[uint]bool{1: true, 3: false}, warsJSON(t, g.Players[1]))
+	assert.Equal(t, map[uint]bool{1: true, 2: false}, warsJSON(t, g.Players[2]))
+}
+
+func TestAutoResolveEndsWithTreatyPartnersAlive(t *testing.T) {
+	SetRandomSeed(1)
+	g, star := threeWayTreatyGame(t)
+	armHumanGunboat(t, g, star)
+	armLeftoverGunboat(t, g, 2, star)
+	addOrbitFleet(g, 3, star, []FleetShip{{Type: "colony_ship", Name: "Target"}})
+
+	reports := g.resolveStarBattles()
+	require.Len(t, reports, 1)
+	report := reports[0]
+	assert.Equal(t, []uint{1, 2, 3}, reportOwners(report))
+	assert.Equal(t, 1, report.Rounds)
+	assert.True(t, report.Draw, "both treaty partners keep their fleets and share orbit")
+	assert.Zero(t, report.WinnerOwnerID)
+	for _, side := range report.Sides {
+		if side.OwnerID != 3 {
+			assert.Equal(t, side.OriginalShips, side.SurvivingShips)
+		}
 	}
-	assert.Equal(t, []uint{1, 3}, sides, "player 2 has a treaty with player 1 and sits out")
-	assert.Equal(t, map[uint]bool{2: false, 3: true}, warsJSON(t, playerByID(t, g, 1)))
-	assert.Equal(t, map[uint]bool{1: false, 3: false}, warsJSON(t, playerByID(t, g, 2)))
-	assert.Equal(t, true, contactJSON(t, g, 1, 2)["peace_treaty"], "the treaty is kept")
+	data, err := g.MarshalSave()
+	require.NoError(t, err)
+	loaded, err := loadSave(t, data)
+	require.NoError(t, err)
+	assert.Zero(t, RecentBattlesBetween(loaded.BattleReports, 1, 2, loaded.CurrentTurn))
+	assert.Equal(t, 1, RecentBattlesBetween(loaded.BattleReports, 2, 3, loaded.CurrentTurn))
+	for _, playerID := range []uint{1, 3} {
+		view, err := loaded.GetVisibleGameForPlayer(playerID)
+		require.NoError(t, err)
+		wire, err := json.Marshal(view.BattleReports)
+		require.NoError(t, err)
+		if playerID == 1 {
+			assert.Contains(t, string(wire), `"non_hostile_pairs":[[1,2]]`)
+		} else {
+			assert.NotContains(t, string(wire), "non_hostile_pairs", "the rival cannot see the non-hostile pair")
+		}
+	}
+}
+
+func TestPeacePolicyUsesBattleOpponentsAndPreservesHistoricalReports(t *testing.T) {
+	const legacy = `{"id":1,"turn":3500,"sides":[{"owner_id":1},{"owner_id":2},{"owner_id":3}],"winner_owner_id":1}`
+	const pairwise = `{"id":1,"turn":3500,"sides":[{"owner_id":1},{"owner_id":2},{"owner_id":3}],"winner_owner_id":1,"non_hostile_pairs":[[1,2]]}`
+	for _, tc := range []struct {
+		name      string
+		wire      string
+		opponents bool
+	}{
+		{"historical", legacy, true},
+		{"pairwise", pairwise, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var report BattleReport
+			require.NoError(t, json.Unmarshal([]byte(tc.wire), &report))
+			reports := []*BattleReport{&report}
+			winner := PeacePolicyInputFor(1, 2, report.Turn, 1, 1, reports)
+			other := PeacePolicyInputFor(2, 1, report.Turn, 1, 1, reports)
+			assert.Equal(t, tc.opponents, winner.WonBattleThisTurn)
+			assert.Equal(t, tc.opponents, other.LostLastBattle)
+			assert.Equal(t, 1, RecentBattlesBetween(reports, 3, 1, report.Turn))
+			assert.True(t, PeacePolicyInputFor(3, 1, report.Turn, 1, 1, reports).LostLastBattle)
+		})
+	}
+}
+
+func TestTacticalBattleProtectsTreatyPartnerAfterReload(t *testing.T) {
+	g, star := threeWayTreatyGame(t)
+	g.Players[0].IsHuman = true
+	armHumanGunboat(t, g, star)
+	armLeftoverGunboat(t, g, 2, star)
+	addOrbitFleet(g, 3, star, []FleetShip{{Type: "colony_ship", Name: "Target"}})
+	// Start with the roster a pending three-way battle would already have.
+	battle := g.createTacticalBattle(star.ID, g.Fleets)
+	shooter, partner, enemy := battle.Ships[0], battle.Ships[1], battle.Ships[2]
+	shooter.X, shooter.Y = 0, 0
+	partner.X, partner.Y = 1, 0
+	enemy.X, enemy.Y = 2, 0
+	shooter.BeamAttackBonus = 1000
+
+	data, err := g.MarshalSave()
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name   string
+		action BattleAction
+	}{
+		{"manual fire", BattleAction{Type: "fire", TargetID: enemy.ID}},
+		{"auto", BattleAction{Type: "auto"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, err := loadSave(t, data)
+			require.NoError(t, err)
+			require.Len(t, g.PendingBattles, 1)
+			battle := g.PendingBattles[0]
+			SetRandomSeed(1)
+			if tc.action.Type == "fire" {
+				for _, playerID := range []uint{1, 3} {
+					view, err := g.GetTacticalBattle(battle.ID, playerID)
+					require.NoError(t, err)
+					wire, err := json.Marshal(view)
+					require.NoError(t, err)
+					if playerID == 1 {
+						assert.Contains(t, string(wire), `"peace_partner_ids":[2]`)
+					} else {
+						assert.NotContains(t, string(wire), "peace_partner_ids")
+					}
+					assert.NotContains(t, string(wire), "non_hostile_pairs")
+				}
+				_, err := g.ApplyBattleAction(battle.ID, 1, BattleAction{Type: "fire", TargetID: partner.ID})
+				assert.ErrorContains(t, err, "peace treaty")
+				assert.False(t, battle.ShipByID(shooter.ID).HasFired, "rejected fire does not spend the volley")
+				assert.Equal(t, partner.ShipStatus, battle.ShipByID(partner.ID).ShipStatus)
+				// Reload so even a bug in fire validation cannot mask the end check.
+				g, err = loadSave(t, data)
+				require.NoError(t, err)
+				battle = g.PendingBattles[0]
+				SetRandomSeed(1)
+			}
+
+			finished, err := g.ApplyBattleAction(battle.ID, 1, tc.action)
+			require.NoError(t, err)
+			for _, event := range finished.Events {
+				if event.Type == "fire" {
+					assert.Equal(t, enemy.ID, event.TargetID)
+				}
+			}
+			assert.True(t, finished.ShipByID(enemy.ID).Destroyed)
+			assert.ElementsMatch(t, []uint{1, 2}, finished.OwnersWithLiveShips())
+			assert.Equal(t, TacticalBattleFinished, finished.Status)
+			assert.True(t, finished.Draw)
+			assert.Empty(t, g.PendingBattles)
+			assert.Zero(t, RecentBattlesBetween(g.BattleReports, 1, 2, g.CurrentTurn))
+			assert.Equal(t, 1, RecentBattlesBetween(g.BattleReports, 1, 3, g.CurrentTurn))
+		})
+	}
+}
+
+func TestPeaceEndsPendingTacticalBattleDuringTurn(t *testing.T) {
+	g, star := gateGame(t, true)
+	goToWar(t, g, 1, 2)
+	require.NoError(t, g.AdvanceTurn(map[uint]Commands{
+		1: {OfferPeace: []*OfferPeaceCommand{{PlayerID: 2}}},
+		2: {OfferPeace: []*OfferPeaceCommand{{PlayerID: 1}}},
+	}))
+	assert.True(t, g.peaceTreatyBetween(1, 2))
+	assert.Empty(t, g.PendingBattles, "the treaty ends hostilities before the next tactical action")
+	assert.Len(t, g.Fleets, 2)
+	if assert.Len(t, g.BattleReports, 1) {
+		assert.Equal(t, star.ID, g.BattleReports[0].StarID)
+		assert.True(t, g.BattleReports[0].Draw)
+	}
+	assert.Zero(t, RecentBattlesBetween(g.BattleReports, 1, 2, g.CurrentTurn), "peace took effect before either side fired")
+}
+
+func TestTacticalPeaceReportKeepsEarlierFire(t *testing.T) {
+	g, star := gateGame(t, true)
+	battle := startTacticalBattle(t, g, star)
+	shooter, target := battle.Ships[0], battle.Ships[1]
+	shooter.Beams = []Beam{NewBasicBeam(1)}
+	_, err := g.ApplyBattleAction(battle.ID, 1, BattleAction{Type: "fire", TargetID: target.ID})
+	require.NoError(t, err)
+	require.True(t, target.InCombat())
+	g.makePeace(g.Players[0], g.Players[1])
+	data, err := g.MarshalSave()
+	require.NoError(t, err)
+	g, err = loadSave(t, data)
+	require.NoError(t, err)
+	assert.Empty(t, g.PendingBattles)
+	assert.Equal(t, 1, RecentBattlesBetween(g.BattleReports, 1, 2, g.CurrentTurn))
 }
 
 // invadeSetup parks an attacker transport over a defender colony with no

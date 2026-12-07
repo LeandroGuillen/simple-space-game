@@ -16,9 +16,9 @@ const maxBattleRounds = 24
 // meaningfully but not punitively penalized in this first pass.
 const battleStartRange int64 = 5
 
-// resolveStarBattles starts combat between eligible fleets sharing orbit if
-// at least one carries weapons. Owners not yet at war auto-declare war first.
-// Returns the new auto-resolve reports.
+// resolveStarBattles starts combat between eligible pairs sharing orbit.
+// Opponents not yet at war auto-declare war first. Returns the new auto-resolve
+// reports.
 func (g *Game) resolveStarBattles() []*BattleReport {
 	if g == nil {
 		return nil
@@ -39,16 +39,14 @@ func (g *Game) resolveStarBattles() []*BattleReport {
 	var reports []*BattleReport
 	for _, starID := range starIDs {
 		fleets := byStar[starID]
-		if !multipleOwners(fleets) {
+		if !slices.ContainsFunc(fleets[1:], func(fleet *Fleet) bool { return fleet.Owner != fleets[0].Owner }) {
 			continue
 		}
-		// Filter out treaty partners before checking whether any combatant
-		// can fire. Missile racks load a fresh magazine for each battle.
-		fleets = g.battleCombatants(fleets)
-		if !slices.ContainsFunc(fleets, g.fleetHasArmedShips) {
+		fleets, opponents := g.battleCombatants(fleets)
+		if len(opponents) == 0 {
 			continue
 		}
-		g.declareWarForBattle(starID, fleets)
+		g.declareWarForBattle(starID, opponents)
 		// Battles with a human participant pause as interactive tactical
 		// battles, resolved through the battle action API after the turn.
 		if g.starHasHumanConflict(fleets) {
@@ -67,20 +65,6 @@ func (g *Game) resolveStarBattles() []*BattleReport {
 		}
 	}
 	return reports
-}
-
-func multipleOwners(fleets []*Fleet) bool {
-	seen := uint(0)
-	for _, fleet := range fleets {
-		if seen == 0 {
-			seen = fleet.Owner
-			continue
-		}
-		if fleet.Owner != seen {
-			return true
-		}
-	}
-	return false
 }
 
 // battleShip pairs a battle-state Ship with the FleetShip it came from so we
@@ -135,16 +119,18 @@ func (g *Game) resolveBattle(starID uint, fleets []*Fleet) *BattleReport {
 		sides = append(sides, sidesByOwner[id])
 	}
 
-	rounds, winnerOwnerID, draw := runBattle(sides)
+	armed := battleArmedOwners(sides)
+	rounds, winnerOwnerID, draw := g.runBattle(sides, armed)
 
 	star, _ := g.getStar(starID)
 	report := &BattleReport{
-		ID:            g.nextBattleReportID(),
-		Turn:          g.CurrentTurn,
-		StarID:        starID,
-		WinnerOwnerID: winnerOwnerID,
-		Rounds:        rounds,
-		Draw:          draw,
+		ID:              g.nextBattleReportID(),
+		Turn:            g.CurrentTurn,
+		StarID:          starID,
+		WinnerOwnerID:   winnerOwnerID,
+		Rounds:          rounds,
+		Draw:            draw,
+		NonHostilePairs: g.nonHostileBattlePairs(ownerOrder, armed),
 	}
 	if star != nil {
 		report.X = float64(star.X)
@@ -173,35 +159,43 @@ func (g *Game) resolveBattle(starID uint, fleets []*Fleet) *BattleReport {
 	return report
 }
 
-// runBattle alternates fire between sides until only one side has surviving
-// ships or maxBattleRounds is reached. Returns the round count, winner owner
-// (zero if a draw), and a draw flag.
-func runBattle(sides []*battleSide) (int, uint, bool) {
+func battleArmedOwners(sides []*battleSide) map[uint]bool {
+	armed := make(map[uint]bool, len(sides))
+	for _, side := range sides {
+		armed[side.ownerID] = slices.ContainsFunc(side.ships, func(bs *battleShip) bool {
+			return len(bs.ship.Beams) > 0 || len(bs.missiles) > 0
+		})
+	}
+	return armed
+}
+
+// runBattle alternates fire until no surviving sides oppose each other or
+// maxBattleRounds is reached. A report can name a winner only if one side
+// survives. Otherwise the surviving fleets share orbit.
+func (g *Game) runBattle(sides []*battleSide, armed map[uint]bool) (int, uint, bool) {
 	if len(sides) < 2 {
 		if len(sides) == 1 {
 			return 0, sides[0].ownerID, false
 		}
 		return 0, 0, true
 	}
+	liveOwners := make([]uint, 0, len(sides))
 	for round := 1; round <= maxBattleRounds; round++ {
-		for i, attackerSide := range sides {
-			defenders := otherSidesAlive(sides, i)
+		for _, attackerSide := range sides {
+			defenders := g.livingDefenders(sides, attackerSide.ownerID, armed)
 			for _, bs := range attackerSide.ships {
+				if len(defenders) == 0 {
+					break
+				}
 				if !shipAlive(bs.ship) {
 					continue
-				}
-				if len(defenders) == 0 {
-					return round, attackerSide.ownerID, false
 				}
 				targetIndex := randomIntn(len(defenders))
 				target := defenders[targetIndex]
 				FireOn(bs.ship, target.ship, battleStartRange, attackerSide.player, sideOf(sides, target.ownerID).player)
 				if !shipAlive(target.ship) {
 					defenders = slices.Delete(defenders, targetIndex, targetIndex+1)
-					if len(defenders) == 0 {
-						return round, attackerSide.ownerID, false
-					}
-					if !missilesLoaded(bs.missiles) {
+					if len(defenders) == 0 || !missilesLoaded(bs.missiles) {
 						continue
 					}
 					targetIndex = randomIntn(len(defenders))
@@ -210,28 +204,29 @@ func runBattle(sides []*battleSide) (int, uint, bool) {
 				fireMissilesOn(bs.missiles, target.ship)
 				if !shipAlive(target.ship) {
 					defenders = slices.Delete(defenders, targetIndex, targetIndex+1)
-					if len(defenders) == 0 {
-						return round, attackerSide.ownerID, false
-					}
 				}
 			}
 		}
-		if aliveSides := countSidesWithLiveShips(sides); aliveSides <= 1 {
-			for _, side := range sides {
-				if sideHasLiveShips(side) {
-					return round, side.ownerID, false
-				}
+		liveOwners = liveOwners[:0]
+		for _, side := range sides {
+			if sideHasLiveShips(side) {
+				liveOwners = append(liveOwners, side.ownerID)
 			}
+		}
+		if len(liveOwners) == 1 {
+			return round, liveOwners[0], false
+		}
+		if !g.hasBattleOpponents(liveOwners, armed) {
 			return round, 0, true
 		}
 	}
 	return maxBattleRounds, 0, true
 }
 
-func otherSidesAlive(sides []*battleSide, attackerIdx int) []*battleShip {
+func (g *Game) livingDefenders(sides []*battleSide, attackerID uint, armed map[uint]bool) []*battleShip {
 	var live []*battleShip
-	for i, side := range sides {
-		if i == attackerIdx {
+	for _, side := range sides {
+		if !g.battleOpponents(attackerID, side.ownerID, armed) {
 			continue
 		}
 		for _, bs := range side.ships {
@@ -259,16 +254,6 @@ func sideHasLiveShips(side *battleSide) bool {
 		}
 	}
 	return false
-}
-
-func countSidesWithLiveShips(sides []*battleSide) int {
-	count := 0
-	for _, side := range sides {
-		if sideHasLiveShips(side) {
-			count++
-		}
-	}
-	return count
 }
 
 func shipAlive(s *Ship) bool {

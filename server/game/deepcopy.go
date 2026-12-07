@@ -71,6 +71,8 @@ func copyTacticalBattle(b *model.TacticalBattle) *model.TacticalBattle {
 	}
 	cp.TurnOrder = cloneSlice(b.TurnOrder)
 	cp.HumanOwnerIDs = cloneSlice(b.HumanOwnerIDs)
+	cp.NonHostilePairs = cloneSlice(b.NonHostilePairs)
+	cp.PeacePartnerIDs = cloneSlice(b.PeacePartnerIDs)
 	cp.Events = cloneSlice(b.Events)
 	return &cp
 }
@@ -87,6 +89,7 @@ func copyBattleReport(r *model.BattleReport) *model.BattleReport {
 		return nil
 	}
 	cp := *r
+	cp.NonHostilePairs = cloneSlice(r.NonHostilePairs)
 	if r.Sides == nil {
 		cp.Sides = nil
 	} else {

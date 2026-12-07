@@ -238,66 +238,79 @@ func (g *Game) starName(starID uint) string {
 	return fmt.Sprintf("star %d", starID)
 }
 
-// battleCombatants picks the fleets that fight at a shared star. Owners are
-// taken in ID order and an owner with a peace treaty with an owner already
-// taken sits the battle out (treaty partners never shoot at each other in
-// the free-for-all). Returns nil when fewer than two owners would fight.
-func (g *Game) battleCombatants(fleets []*Fleet) []*Fleet {
-	owners := []uint{}
-	seen := map[uint]bool{}
+func (g *Game) battleOpponents(a, b uint, armed map[uint]bool) bool {
+	return a != b && (len(armed) == 0 || armed[a] || armed[b]) && !g.peaceTreatyBetween(a, b)
+}
+
+func (g *Game) hasBattleOpponents(owners []uint, armed map[uint]bool) bool {
+	for i, owner := range owners {
+		for _, other := range owners[i+1:] {
+			if g.battleOpponents(owner, other, armed) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (g *Game) nonHostileBattlePairs(owners []uint, armed map[uint]bool) [][2]uint {
+	var pairs [][2]uint
+	for i, owner := range owners {
+		for _, other := range owners[i+1:] {
+			if !g.battleOpponents(owner, other, armed) {
+				pairs = append(pairs, [2]uint{min(owner, other), max(owner, other)})
+			}
+		}
+	}
+	return pairs
+}
+
+// battleCombatants returns the fleets and opposing owner pairs at a star.
+// Each encounter requires a weapon on at least one side, including missile
+// racks that will receive a fresh magazine when battle starts.
+func (g *Game) battleCombatants(fleets []*Fleet) ([]*Fleet, [][2]uint) {
+	var owners []uint
+	armed := map[uint]bool{}
 	for _, fleet := range fleets {
-		if !seen[fleet.Owner] {
-			seen[fleet.Owner] = true
+		if len(fleet.Ships) == 0 {
+			continue
+		}
+		if _, seen := armed[fleet.Owner]; !seen {
 			owners = append(owners, fleet.Owner)
 		}
+		armed[fleet.Owner] = armed[fleet.Owner] || g.fleetHasArmedShips(fleet)
 	}
 	slices.Sort(owners)
 	kept := map[uint]bool{}
-	keptOrder := []uint{}
-	for _, owner := range owners {
-		blocked := false
-		for _, other := range keptOrder {
-			if g.peaceTreatyBetween(owner, other) {
-				blocked = true
-				break
+	var opponents [][2]uint
+	for i, owner := range owners {
+		for _, other := range owners[i+1:] {
+			if g.battleOpponents(owner, other, armed) {
+				kept[owner], kept[other] = true, true
+				opponents = append(opponents, [2]uint{owner, other})
 			}
 		}
-		if !blocked {
-			kept[owner] = true
-			keptOrder = append(keptOrder, owner)
-		}
 	}
-	if len(keptOrder) < 2 {
-		return nil
+	if len(opponents) == 0 {
+		return nil, nil
 	}
 	out := make([]*Fleet, 0, len(fleets))
 	for _, fleet := range fleets {
-		if kept[fleet.Owner] {
+		if kept[fleet.Owner] && len(fleet.Ships) != 0 {
 			out = append(out, fleet)
 		}
 	}
-	return out
+	return out, opponents
 }
 
-// declareWarForBattle auto-declares war between every pair of combatant
-// owners not yet at war, just before the battle at starID starts.
-func (g *Game) declareWarForBattle(starID uint, fleets []*Fleet) {
-	owners := []uint{}
-	seen := map[uint]bool{}
-	for _, fleet := range fleets {
-		if !seen[fleet.Owner] {
-			seen[fleet.Owner] = true
-			owners = append(owners, fleet.Owner)
-		}
-	}
-	slices.Sort(owners)
+// declareWarForBattle auto-declares war for opposing pairs just before the
+// battle at starID starts.
+func (g *Game) declareWarForBattle(starID uint, opponents [][2]uint) {
 	where := g.starName(starID)
-	for i := 0; i < len(owners); i++ {
-		for j := i + 1; j < len(owners); j++ {
-			g.autoDeclareWar(owners[i], owners[j], starID, func(_, other *Player) string {
-				return fmt.Sprintf("War with %s: your fleets clashed at %s", other.Name, where)
-			})
-		}
+	for _, pair := range opponents {
+		g.autoDeclareWar(pair[0], pair[1], starID, func(_, other *Player) string {
+			return fmt.Sprintf("War with %s: your fleets clashed at %s", other.Name, where)
+		})
 	}
 }
 

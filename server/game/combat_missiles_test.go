@@ -169,7 +169,7 @@ func TestAutoResolveMissilesStopAfterFiveRounds(t *testing.T) {
 		{ownerID: 2, ships: []*battleShip{{ownerID: 2, ship: &target}}},
 	}
 
-	rounds, winner, draw := runBattle(sides)
+	rounds, winner, draw := (&Game{}).runBattle(sides, battleArmedOwners(sides))
 	assert.Equal(t, maxBattleRounds, rounds)
 	assert.Equal(t, uint(0), winner)
 	assert.True(t, draw)

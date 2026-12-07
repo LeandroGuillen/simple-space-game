@@ -699,6 +699,7 @@ func (g *Game) advanceTurnApplying(submissions map[uint]Commands) error {
 	// Peace resolves after this turn's declarations, fights and invasions, so
 	// war declared this turn wins over a same-turn peace.
 	g.resolvePeace(submissions, playerIDs)
+	g.checkPendingTacticalBattleEnds()
 	g.advancePopulationTransfers(existingPopulationTransfers)
 	g.HydrateCommandPoints()
 	g.evaluateConquest()

@@ -14,13 +14,15 @@ type BattleSide struct {
 // BattleReport is the post-resolution record of a single battle. It is stored
 // on the game and surfaced to participating players for after-action review.
 type BattleReport struct {
-	ID            uint         `json:"id"`
-	Turn          float64      `json:"turn"`
-	StarID        uint         `json:"star_id"`
-	X             float64      `json:"x"`
-	Y             float64      `json:"y"`
-	Sides         []BattleSide `json:"sides"`
-	WinnerOwnerID uint         `json:"winner_owner_id,omitempty"`
-	Rounds        int          `json:"rounds"`
-	Draw          bool         `json:"draw,omitempty"`
+	ID     uint         `json:"id"`
+	Turn   float64      `json:"turn"`
+	StarID uint         `json:"star_id"`
+	X      float64      `json:"x"`
+	Y      float64      `json:"y"`
+	Sides  []BattleSide `json:"sides"`
+	// Shared sides in historical reports imply combat unless a pair is listed here.
+	NonHostilePairs [][2]uint `json:"non_hostile_pairs,omitempty"`
+	WinnerOwnerID   uint      `json:"winner_owner_id,omitempty"`
+	Rounds          int       `json:"rounds"`
+	Draw            bool      `json:"draw,omitempty"`
 }
