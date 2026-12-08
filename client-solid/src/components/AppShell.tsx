@@ -541,24 +541,6 @@ export function AppShell(props: RouteSectionProps) {
         (state.game?.players ?? []).map((player) => [player.id, player.color]),
       ),
   );
-  const colonizeModalPlanets = createMemo(() => {
-    const game = state.game;
-    if (!game) return [];
-    const sourceStarIds = new Set([
-      ...state.pendingColonyBasePlanets
-        .map((planetId) => findPlanet(game, planetId)?.parentStar)
-        .filter((starId): starId is number => typeof starId === "number"),
-      ...state.pendingColonyShipFleets
-        .map(
-          (fleetId) =>
-            game.fleets.find((fleet) => fleet.id === fleetId)?.starId,
-        )
-        .filter((starId): starId is number => typeof starId === "number"),
-    ]);
-    return game.galaxy.stars
-      .filter((star) => sourceStarIds.has(star.id))
-      .flatMap((star) => star.planets.filter(isPlanetSuitableForColonization));
-  });
   const colonizeModalStars = createMemo(() => {
     const game = state.game;
     if (!game) return [];
@@ -573,11 +555,14 @@ export function AppShell(props: RouteSectionProps) {
         )
         .filter((starId): starId is number => typeof starId === "number"),
     ]);
-    return game.galaxy.stars.filter(
-      (star) =>
-        sourceStarIds.has(star.id) &&
-        star.planets.some(isPlanetSuitableForColonization),
-    );
+    const queuedTargets = new Set(state.pendingCommands.colonize.map((command) => command.planet_id));
+    return game.galaxy.stars
+      .filter((star) => sourceStarIds.has(star.id))
+      .map((star) => ({
+        ...star,
+        planets: star.planets.filter((planet) => !queuedTargets.has(planet.id)),
+      }))
+      .filter((star) => star.planets.some(isPlanetSuitableForColonization));
   });
   const colonizeModalTitle = createMemo(() => {
     if (!state.automaticColonizePrompt) return "Select Target Planet";
@@ -1264,7 +1249,7 @@ export function AppShell(props: RouteSectionProps) {
               </div>
 
               <Show
-                when={colonizeModalPlanets().length > 0}
+                when={colonizeModalStars().length > 0}
                 fallback={
                   <div class="research-breakthrough-notice">
                     <span>No suitable planets for colonization</span>

@@ -1,5 +1,5 @@
 import { createContext, createEffect, createMemo, onCleanup, onMount, useContext, type ParentProps } from 'solid-js';
-import { createStore, reconcile } from 'solid-js/store';
+import { createStore } from 'solid-js/store';
 
 import { ApiClient, parseGameUpdate } from '../lib/api';
 import { mapGame, mapPlayerColorOptions } from '../lib/mappers';
@@ -653,7 +653,10 @@ export function AppProvider(props: ParentProps) {
       );
     }
     setState('pendingCommands', 'colonize', (commands) => [
-      ...commands.filter((item) => item.fleet_id !== command.fleet_id && item.planet_id !== command.planet_id),
+      ...commands.filter((item) =>
+        item.planet_id !== command.planet_id &&
+        (command.fleet_id == null || item.fleet_id !== command.fleet_id),
+      ),
       command,
     ]);
     setState('info', 'Colonize command queued for next turn');
@@ -796,25 +799,22 @@ export function AppProvider(props: ParentProps) {
 
   function selectColonizeTarget(planetId: number) {
     const game = state.game;
-    const target = game ? findPlanet(game, planetId) : null;
-    const fleetId =
-      target && game
-        ? state.pendingColonyShipFleets
-            .map((fleetId) => game.fleets.find((fleet) => fleet.id === fleetId))
-            .find((fleet) =>
-              fleet != null &&
-              fleet.starId === target.parentStar &&
-              (fleet.turnsRemaining ?? 0) === 0 &&
-              fleet.ships.some((ship) => ship.type === 'colony_ship')
-            )?.id ??
-          game.fleets.find((fleet) =>
-            fleet.ownerId === state.session.playerId &&
-            fleet.starId === target.parentStar &&
-            (fleet.turnsRemaining ?? 0) === 0 &&
-            fleet.ships.some((ship) => ship.type === 'colony_ship')
-          )?.id
-        : undefined;
-    addColonizeCommand(fleetId ? { planet_id: planetId, fleet_id: fleetId } : { planet_id: planetId });
+    if (!game) return;
+    const target = findPlanet(game, planetId);
+    if (!target || state.pendingCommands.colonize.some((command) => command.planet_id === planetId)) return;
+
+    if (state.pendingColonyBasePlanets.length > 0) {
+      addColonizeCommand({ planet_id: planetId });
+    } else {
+      const fleet = game.fleets.find((candidate) =>
+        state.pendingColonyShipFleets.includes(candidate.id) &&
+        candidate.starId === target.parentStar &&
+        (candidate.turnsRemaining ?? 0) === 0 &&
+        candidate.ships.some((ship) => ship.type === 'colony_ship'),
+      );
+      if (!fleet) return;
+      addColonizeCommand({ planet_id: planetId, fleet_id: fleet.id });
+    }
     finishActiveColonizePrompt();
   }
 
@@ -987,9 +987,8 @@ export function AppProvider(props: ParentProps) {
       else if (turnResponse.advanced) autosaveWarnings.delete(state.session.selectedGameId);
       const rawGame = await api()!.getGame(state.session.selectedGameId);
       const mappedGame = mapGame(rawGame);
-      // Replace, not merge: every pending order is one-shot once the turn is submitted.
-      setState('pendingCommands', reconcile(emptyPendingCommands()));
-      setState('game', mappedGame);
+      // Apply readiness and clear submitted orders together so controls don't flash.
+      setState({ game: mappedGame, pendingCommands: emptyPendingCommands() });
 
       if (!turnResponse.advanced) {
         setState('pendingColonyBasePlanets', []);

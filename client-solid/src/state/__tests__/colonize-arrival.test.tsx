@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "../../App";
-import type { ApiFleet, ApiGame, ApiPlanet, ApiStar, ApiTurnEvent } from "../../lib/types/api";
+import type { ApiFleet, ApiGame, ApiPlanet, ApiStar, ApiTurnEvent, ApiTurnResponse } from "../../lib/types/api";
 import { gameSessionPath } from "../../lib/utils";
 import { useAppContext } from "../app-context";
 
@@ -130,16 +130,18 @@ function game(options: {
 }
 
 class FakeWebSocket {
+  static latest: FakeWebSocket;
   onmessage: ((event: MessageEvent) => void) | null = null;
   onerror: (() => void) | null = null;
   url: string;
   constructor(url: string) {
     this.url = url;
+    FakeWebSocket.latest = this;
   }
   close() {}
 }
 
-async function setup(initialGame: ApiGame) {
+async function setup(initialGame: ApiGame, turnResponse?: ApiTurnResponse) {
   const games = new Map<string, ApiGame>([[initialGame.id, initialGame], ["other", game({ id: "other" })]]);
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -151,7 +153,7 @@ async function setup(initialGame: ApiGame) {
     } else if (url.endsWith("/games")) {
       body = { game_list: [] };
     } else if (url.endsWith("/turn") && init?.method === "POST") {
-      body = {
+      body = turnResponse ?? {
         ok: true,
         advanced: true,
         turn_status: { mode: "simultaneous", ready_player_ids: [], waiting_player_ids: [], required_player_ids: [1] },
@@ -517,6 +519,82 @@ describe("completed construction prompts after Close or reload", () => {
 
     await context.endTurn();
     expect(submittedTurnBodies().at(-1)?.commands?.artificial_planet).toEqual({ source_planet_id: 101, target_planet_id: 102 });
+  });
+
+  it("hides both reopen controls while waiting, including after refresh, and restores them on game_update", async () => {
+    const baseButton = "Colony Base ready – choose a planet";
+    const artificialButton = "Artificial Planet ready – choose a target";
+    const initial = {
+      ...game({
+        stars: [star(1, "Alpha", [{ environment: 0, owner: 1 }, 0, 3, 1]), star(2, "Beta")],
+        pendingColonyBases: { 1: [101] },
+        pendingArtificialPlanets: { 1: [101] },
+      }),
+      turn_status: {
+        mode: "simultaneous" as const,
+        ready_player_ids: [],
+        waiting_player_ids: [1, 2],
+        required_player_ids: [1, 2],
+      },
+    };
+    const waiting = {
+      ...initial,
+      turn_status: { ...initial.turn_status, ready_player_ids: [1], waiting_player_ids: [2] },
+    };
+    const { context, games } = await setup(initial, {
+      ok: true,
+      advanced: false,
+      turn_status: waiting.turn_status,
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: baseButton }));
+    fireEvent.click(screen.getByText("Alpha 2").closest("button")!);
+    fireEvent.click(await screen.findByRole("button", { name: artificialButton }));
+    fireEvent.click(screen.getByText("Alpha 4").closest("button")!);
+    games.set("g", waiting);
+    await context.endTurn();
+    const waitingButton = await screen.findByRole<HTMLButtonElement>("button", { name: "Waiting" });
+    expect(waitingButton.disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: baseButton })).toBeNull();
+    expect(screen.queryByRole("button", { name: artificialButton })).toBeNull();
+
+    await context.refreshGame();
+    expect(screen.queryByRole("button", { name: baseButton })).toBeNull();
+    expect(screen.queryByRole("button", { name: artificialButton })).toBeNull();
+
+    FakeWebSocket.latest.onmessage?.(new MessageEvent("message", {
+      data: JSON.stringify({ game_update: { ...initial, current_turn: 2 } }),
+    }));
+    expect(await screen.findByRole("button", { name: baseButton })).toBeTruthy();
+    expect(screen.getByRole("button", { name: artificialButton })).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "End Turn" }).disabled).toBe(false);
+  });
+
+  it("submits a base order even with an idle colony ship in the same system", async () => {
+    const { context } = await setup({ ...colonyBaseGame(), fleets: [fleet(11, 1)] });
+    fireEvent.click(await screen.findByRole("button", { name: "Colony Base ready – choose a planet" }));
+    fireEvent.click(screen.getByText("Alpha 2").closest("button")!);
+
+    await context.endTurn();
+    expect(submittedTurnBodies().at(-1)?.commands?.colonize).toEqual({ planet_id: 102 });
+  });
+
+  it("only offers unqueued targets when reopening for a second base in the same system", async () => {
+    const buttonName = "Colony Base ready – choose a planet";
+    const { context } = await setup(colonyBaseGame({ 1: [101, 101] }));
+    fireEvent.click(await screen.findByRole("button", { name: buttonName }));
+    fireEvent.click(screen.getByText("Alpha 2").closest("button")!);
+
+    fireEvent.click(screen.getByRole("button", { name: buttonName }));
+    expect(screen.queryByText("Alpha 2")).toBeNull();
+    fireEvent.click(screen.getByText("Alpha 3").closest("button")!);
+    expect(screen.queryByRole("button", { name: buttonName })).toBeNull();
+
+    await context.endTurn();
+    expect(submittedTurnBodies().at(-1)?.commands?.colonize_many).toEqual([
+      { planet_id: 102 },
+      { planet_id: 103 },
+    ]);
   });
 
   it("shows no control for bases on lost planets or systems without targets", async () => {

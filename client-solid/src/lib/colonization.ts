@@ -114,13 +114,18 @@ export function readyColonyBasePlanets(
   playerId: number,
   colonizeCommands: ColonizeCommand[] = [],
 ): number[] {
-  if (!game) return [];
+  if (!game || game.turnStatus?.readyPlayerIds.includes(playerId)) return [];
+  const queuedTargets = new Set(colonizeCommands.map((command) => command.planet_id));
   const ready = (game.pendingColonyBases[playerId] ?? []).filter((planetId) => {
     const source = planetById(game, planetId);
     return (
       source != null &&
       source.owner === playerId &&
-      hasEligibleColonizationPlanet(game, source.parentStar)
+      game.galaxy.stars.some((star) =>
+        star.id === source.parentStar && star.planets.some((planet) =>
+          !queuedTargets.has(planet.id) && isPlanetSuitableForColonization(planet),
+        ),
+      )
     );
   });
   // A base-only colonize order consumes the newest base in the target's system,
@@ -144,7 +149,7 @@ export function readyArtificialPlanetSources(
   playerId: number,
   artificialPlanetCommands: ArtificialPlanetCommand[] = [],
 ): number[] {
-  if (!game) return [];
+  if (!game || game.turnStatus?.readyPlayerIds.includes(playerId)) return [];
   const queued = new Set(artificialPlanetCommands.map((command) => command.source_planet_id));
   return (game.pendingArtificialPlanets[playerId] ?? []).filter((planetId) => {
     if (queued.has(planetId)) return false;
