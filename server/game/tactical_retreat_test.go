@@ -18,11 +18,16 @@ func retreatColony(starID uint) *Planet {
 
 func retreatGame() (*Game, *Star) {
 	star := &Star{ID: 1, Name: "Battle", Planets: []*Planet{retreatColony(1)}}
+	rivalColony := retreatColony(90)
+	rivalColony.Owner = 2
 	return &Game{
 		Players: []*Player{{ID: 1, IsHuman: true}, {ID: 2, IsHuman: true}},
 		Galaxy: Galaxy{Stars: []*Star{
 			star,
 			{ID: 2, Name: "Previous", X: 15},
+			// Player 2 keeps a distant colony so loading a save does not
+			// eliminate it.
+			{ID: 90, Name: "Rival home", X: 1000, Y: 1000, Planets: []*Planet{rivalColony}},
 		}},
 	}, star
 }

@@ -15,7 +15,7 @@ const CATEGORIES: { label: string; kinds: string[] }[] = [
   { label: "Population", kinds: ["population", "starvation", "colony"] },
   { label: "Construction", kinds: ["building", "ship", "production_blocked"] },
   { label: "Research", kinds: ["research"] },
-  { label: "Fleets & combat", kinds: ["arrival", "battle"] },
+  { label: "Fleets & combat", kinds: ["arrival", "battle", "ships_lost"] },
   { label: "Invasions", kinds: ["invasion"] },
   { label: "Diplomacy", kinds: DIPLOMACY_EVENT_KINDS },
 ];

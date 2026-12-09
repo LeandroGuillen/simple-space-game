@@ -111,7 +111,23 @@ func HydrateLoadedGame(g *Game, resources *ResourceManager) {
 	// including in a pending tactical battle.
 	g.removeShipsOfEliminatedEmpires()
 	g.checkPendingTacticalBattleEnds()
+	// That cleanup can end battles, so settle elimination and victory now.
+	status, eliminated := g.Status, g.eliminatedCount()
+	g.evaluateConquest()
+	if g.Status != status || g.eliminatedCount() != eliminated {
+		g.TurnStatus = g.calculateTurnStatus()
+	}
 	g.mu = &sync.RWMutex{}
+}
+
+func (g *Game) eliminatedCount() int {
+	count := 0
+	for _, player := range g.Players {
+		if player != nil && player.Eliminated {
+			count++
+		}
+	}
+	return count
 }
 
 // Before v0.27.1, armorless ships entered battle with zero structure HP.

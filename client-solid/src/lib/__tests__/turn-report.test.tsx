@@ -142,6 +142,12 @@ describe("turn report helpers", () => {
     expect(visibleInfoBanner("Turn complete", "boom", false)).toBe("");
   });
 
+  it("puts lost ships of an eliminated empire in Fleets & combat", () => {
+    expect(
+      groupTurnEvents([{ owner: 1, kind: "ships_lost", text: "Rival's remaining ships have been lost." }]).map((g) => g.label),
+    ).toEqual(["Fleets & combat"]);
+  });
+
   it("puts unknown kinds in Other", () => {
     expect(groupTurnEvents([{ owner: 1, kind: "mystery", text: "?" }]).map((g) => g.label)).toEqual(["Other"]);
   });

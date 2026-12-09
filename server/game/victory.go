@@ -22,67 +22,15 @@ func (g *Game) evaluateConquest() {
 	if g.Status != "active" {
 		return
 	}
-	colonies := make(map[uint]int)
-	for _, star := range g.Galaxy.Stars {
-		if star == nil {
-			continue
-		}
-		for _, planet := range star.Planets {
-			if planet != nil && planet.Owner != 0 {
-				colonies[planet.Owner]++
-			}
-		}
-	}
-	colonyShips := make(map[uint]bool)
-	for _, fleet := range g.Fleets {
-		if fleet == nil {
-			continue
-		}
-		for _, ship := range fleet.Ships {
-			if ship.Type == "colony_ship" {
-				colonyShips[fleet.Owner] = true
-				break
-			}
-		}
-	}
-	battlePending := g.hasActiveTacticalBattle()
-	invading := make(map[uint]bool)
-	if battlePending {
-		for _, order := range g.PostponedInvasions {
-			if fleet, err := g.getFleet(order.FleetID); err == nil && fleet != nil {
-				invading[fleet.Owner] = true
-			}
-		}
-	}
-	for _, player := range g.Players {
-		if player == nil || player.Eliminated {
-			continue
-		}
-		if colonies[player.ID] == 0 && !colonyShips[player.ID] && !invading[player.ID] {
-			player.Eliminated = true
-			g.endWarsWith(player.ID)
-			delete(g.TurnSubmissions, player.ID)
-			if g.removeEliminatedShips(player.ID) {
-				g.recordShipsLostEvents(player)
-			}
-		}
+	// Removing ships can finish a battle, which can release or cancel a
+	// postponed invasion or lose a colony ship. Recount survival after each
+	// elimination pass until nothing changes.
+	for g.eliminateDefeatedEmpires() {
 	}
 	if g.hasActiveTacticalBattle() {
 		return
 	}
-	// Removing ships can finish a battle and release a postponed invasion,
-	// so count colonies again before deciding the game.
-	colonies = make(map[uint]int)
-	for _, star := range g.Galaxy.Stars {
-		if star == nil {
-			continue
-		}
-		for _, planet := range star.Planets {
-			if planet != nil && planet.Owner != 0 {
-				colonies[planet.Owner]++
-			}
-		}
-	}
+	colonies := g.colonyCounts()
 	var remaining uint
 	count := 0
 	for _, player := range g.Players {
@@ -97,6 +45,64 @@ func (g *Game) evaluateConquest() {
 		g.WinnerID = remaining
 		g.TurnSubmissions = make(map[uint]model.Commands)
 	}
+}
+
+// eliminateDefeatedEmpires eliminates every empire with no colonies, no colony
+// ships and no postponed invasion waiting on a pending battle. It reports
+// whether any empire was eliminated.
+func (g *Game) eliminateDefeatedEmpires() bool {
+	colonies := g.colonyCounts()
+	colonyShips := make(map[uint]bool)
+	for _, fleet := range g.Fleets {
+		if fleet == nil {
+			continue
+		}
+		for _, ship := range fleet.Ships {
+			if ship.Type == "colony_ship" {
+				colonyShips[fleet.Owner] = true
+				break
+			}
+		}
+	}
+	invading := make(map[uint]bool)
+	if g.hasActiveTacticalBattle() {
+		for _, order := range g.PostponedInvasions {
+			if fleet, err := g.getFleet(order.FleetID); err == nil && fleet != nil {
+				invading[fleet.Owner] = true
+			}
+		}
+	}
+	eliminated := false
+	for _, player := range g.Players {
+		if player == nil || player.Eliminated {
+			continue
+		}
+		if colonies[player.ID] == 0 && !colonyShips[player.ID] && !invading[player.ID] {
+			player.Eliminated = true
+			eliminated = true
+			g.endWarsWith(player.ID)
+			delete(g.TurnSubmissions, player.ID)
+			if g.removeEliminatedShips(player.ID) {
+				g.recordShipsLostEvents(player)
+			}
+		}
+	}
+	return eliminated
+}
+
+func (g *Game) colonyCounts() map[uint]int {
+	colonies := make(map[uint]int)
+	for _, star := range g.Galaxy.Stars {
+		if star == nil {
+			continue
+		}
+		for _, planet := range star.Planets {
+			if planet != nil && planet.Owner != 0 {
+				colonies[planet.Owner]++
+			}
+		}
+	}
+	return colonies
 }
 
 func (g *Game) hasActiveTacticalBattle() bool {
@@ -124,12 +130,16 @@ func (g *Game) removeEliminatedShips(ownerID uint) bool {
 				continue
 			}
 			// Retreated ships would otherwise land in a new fleet when the
-			// battle finishes.
+			// battle finishes. A ship that already left the fight is not
+			// reported as destroyed in it.
+			alreadyRetreated := ts.Retreated
 			ts.Destroyed = true
 			ts.Retreated = false
 			ts.Retreating = false
 			ts.RetreatDestinationStarID = 0
-			b.AppendEvent(model.BattleEvent{Type: "destroyed", ShipID: ts.ID})
+			if !alreadyRetreated {
+				b.AppendEvent(model.BattleEvent{Type: "destroyed", ShipID: ts.ID})
+			}
 			touched = true
 		}
 		if !touched {

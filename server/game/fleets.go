@@ -44,11 +44,25 @@ func (g *Game) findOrbitFleet(ownerID, starID uint) *Fleet {
 	return nil
 }
 
+// nextFleetID also skips fleet IDs still referenced by pending tactical
+// battles. An eliminated empire's fleets are removed while a 3+ side battle
+// continues; reusing their IDs would let the battle's final reconciliation
+// prune or misread a newer fleet, such as a retreat fleet.
 func (g *Game) nextFleetID() uint {
 	maxID := uint(0)
 	for _, fleet := range g.Fleets {
 		if fleet.ID > maxID {
 			maxID = fleet.ID
+		}
+	}
+	for _, battle := range g.PendingBattles {
+		if battle == nil {
+			continue
+		}
+		for _, ship := range battle.Ships {
+			if ship != nil && ship.FleetID > maxID {
+				maxID = ship.FleetID
+			}
 		}
 	}
 	return maxID + 1

@@ -275,8 +275,10 @@ func TestLoadingRemovesLeftoverShipsOfEliminatedEmpire(t *testing.T) {
 	require.Empty(t, loaded.PendingBattles)
 	require.Len(t, loaded.BattleReports, 1)
 	assert.Equal(t, uint(1), loaded.BattleReports[0].WinnerOwnerID)
-	require.NoError(t, loaded.AdvanceTurn(emptySubsFor(loaded)))
-	requireNoShipsOf(t, loaded, 2)
+	// The cleanup ended the last battle, so conquest is settled on load.
 	assert.Equal(t, "finished", loaded.Status)
 	assert.Equal(t, uint(1), loaded.WinnerID)
+	assert.Empty(t, loaded.TurnSubmissions)
+	assert.Empty(t, loaded.TurnStatus.RequiredPlayerIDs)
+	require.ErrorContains(t, loaded.AdvanceTurn(emptySubsFor(loaded)), "finished")
 }
