@@ -170,16 +170,43 @@ func (g *Game) newFleetAtStar(ownerID, starID uint, ships []FleetShip) (*Fleet, 
 	return fleet, nil
 }
 
-func (g *Game) mergeShipsIntoOrbitFleet(ownerID, starID uint, ships []FleetShip) error {
+// mergeShipsIntoOrbitFleet lands ships that came from a fleet whose previous
+// star was previousStarID. An existing orbit fleet keeps its own previous
+// star and only adopts the incoming one when it has none.
+func (g *Game) mergeShipsIntoOrbitFleet(ownerID, starID uint, ships []FleetShip, previousStarID uint) error {
 	if len(ships) == 0 {
 		return nil
 	}
 	if orbit := g.findOrbitFleet(ownerID, starID); orbit != nil {
 		orbit.Ships = append(orbit.Ships, ships...)
+		adoptPreviousStar(orbit, previousStarID)
 		return nil
 	}
-	_, err := g.newFleetAtStar(ownerID, starID, ships)
-	return err
+	fleet, err := g.newFleetAtStar(ownerID, starID, ships)
+	if err != nil {
+		return err
+	}
+	fleet.PreviousStarID = previousStarID
+	return nil
+}
+
+// adoptPreviousStar applies the merge rule for PreviousStarID: the receiving
+// fleet keeps its own previous star unless it has none.
+func adoptPreviousStar(fleet *Fleet, previousStarID uint) {
+	if fleet.PreviousStarID == 0 {
+		fleet.PreviousStarID = previousStarID
+	}
+}
+
+// splitFleetAtStar creates a child fleet for ships split off parent. The
+// child came from wherever the parent came from.
+func (g *Game) splitFleetAtStar(parent *Fleet, starID uint, ships []FleetShip) (*Fleet, error) {
+	child, err := g.newFleetAtStar(parent.Owner, starID, ships)
+	if err != nil {
+		return nil, err
+	}
+	child.PreviousStarID = parent.PreviousStarID
+	return child, nil
 }
 
 // fleetDepartureStar returns the orbit a moving fleet departed from.
@@ -638,7 +665,7 @@ func (g *Game) issueFleetMove(playerID uint, command *FleetMoveCommand) error {
 			return nil
 		}
 		toLand := removeShipsByIndexes(fleet, shipIdxs)
-		if err := g.mergeShipsIntoOrbitFleet(playerID, fleetDepartureStar(fleet), toLand); err != nil {
+		if err := g.mergeShipsIntoOrbitFleet(playerID, fleetDepartureStar(fleet), toLand, fleet.PreviousStarID); err != nil {
 			return err
 		}
 		if len(fleet.Ships) == 0 {
@@ -656,7 +683,7 @@ func (g *Game) issueFleetMove(playerID uint, command *FleetMoveCommand) error {
 		if len(toMove) == 0 {
 			return nil
 		}
-		child, err := g.newFleetAtStar(playerID, fleetDepartureStar(fleet), toMove)
+		child, err := g.splitFleetAtStar(fleet, fleetDepartureStar(fleet), toMove)
 		if err != nil {
 			return err
 		}
@@ -686,7 +713,7 @@ func (g *Game) issueFleetMove(playerID uint, command *FleetMoveCommand) error {
 	if len(fleet.Ships) == 0 {
 		g.removeFleet(fleet)
 	}
-	child, err := g.newFleetAtStar(playerID, originStarID, toMove)
+	child, err := g.splitFleetAtStar(fleet, originStarID, toMove)
 	if err != nil {
 		return err
 	}
@@ -771,7 +798,7 @@ func (g *Game) issueFleetMoveGroup(playerID uint, commands []*FleetMoveCommand) 
 		for _, index := range batch.indexes {
 			ships = append(ships, originalShips[index])
 		}
-		child, err := g.newFleetAtStar(playerID, originStarID, ships)
+		child, err := g.splitFleetAtStar(fleet, originStarID, ships)
 		if err != nil {
 			return err
 		}
@@ -809,8 +836,7 @@ func (g *Game) advanceFleetMovements() {
 			_ = g.exploreStarUnlocked(fleet.Owner, fleet.StarID)
 			if orbit := g.findOrbitFleet(fleet.Owner, destStarID); orbit != nil && orbit.ID != fleet.ID {
 				orbit.Ships = append(orbit.Ships, fleet.Ships...)
-				// Orbit fleets carry the origin of the most recent arrival.
-				orbit.PreviousStarID = fleet.PreviousStarID
+				adoptPreviousStar(orbit, fleet.PreviousStarID)
 				g.removeFleet(fleet)
 				continue
 			}

@@ -5,9 +5,10 @@ import { BattlePage } from "../../routes/BattlePage";
 import { currentBattleShip, nearestEnemyShip } from "../types/battle";
 import type { ApiTacticalBattle, ApiTacticalShip } from "../types/battle";
 
-const { getBattle, sendBattleAction } = vi.hoisted(() => ({
+const { getBattle, sendBattleAction, sceneConfig } = vi.hoisted(() => ({
   getBattle: vi.fn(),
   sendBattleAction: vi.fn(),
+  sceneConfig: {} as { onInspectShip?: (ship: ApiTacticalShip | null) => void },
 }));
 
 vi.mock("@solidjs/router", () => ({
@@ -30,7 +31,11 @@ vi.mock("phaser", () => ({
         add: (_id: string, _scene: unknown, _start: boolean, config: {
           battle: ApiTacticalBattle;
           onSettled: (battle: ApiTacticalBattle) => void;
-        }) => config.onSettled(config.battle),
+          onInspectShip: (ship: ApiTacticalShip | null) => void;
+        }) => {
+          sceneConfig.onInspectShip = config.onInspectShip;
+          config.onSettled(config.battle);
+        },
         getScene: () => ({ applyBattle: vi.fn() }),
       };
       destroy() {}
@@ -94,4 +99,23 @@ it("keeps queued ships targetable and excludes ships that already retreated", ()
   const current = battle([acting, departed, waiting]);
   expect(nearestEnemyShip(current, acting)).toBe(waiting);
   expect(currentBattleShip({ ...current, turn_order: [2] })).toBeNull();
+});
+
+it("shows Retreating on every queued ship the HUD displays, not just the acting ship", async () => {
+  const acting = ship(1, 1, 0);
+  const ownQueued = { ...ship(2, 1, 1), retreating: true };
+  const enemyQueued = { ...ship(3, 2, 2), retreating: true };
+  getBattle.mockResolvedValue({ ...battle([acting, ownQueued, enemyQueued]), turn_order: [1, 2, 3] });
+  const view = render(() => <BattlePage />);
+  const shipPanel = () => view.getByRole("region", { name: "Ship" });
+  await waitFor(() => expect(shipPanel().textContent).toContain("Ship 1"));
+  expect(shipPanel().textContent).not.toContain("Retreating");
+  for (const queued of [ownQueued, enemyQueued]) {
+    sceneConfig.onInspectShip!(queued);
+    await waitFor(() => expect(shipPanel().textContent).toContain(queued.name));
+    expect(shipPanel().textContent).toContain("· Retreating");
+  }
+  sceneConfig.onInspectShip!(null);
+  await waitFor(() => expect(shipPanel().textContent).toContain("Ship 1"));
+  expect(shipPanel().textContent).not.toContain("Retreating");
 });

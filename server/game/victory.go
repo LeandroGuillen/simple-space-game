@@ -135,8 +135,7 @@ func (g *Game) removeEliminatedShips(ownerID uint) bool {
 			alreadyRetreated := ts.Retreated
 			ts.Destroyed = true
 			ts.Retreated = false
-			ts.Retreating = false
-			ts.RetreatDestinationStarID = 0
+			cancelTacticalRetreat(ts)
 			if !alreadyRetreated {
 				b.AppendEvent(model.BattleEvent{Type: "destroyed", ShipID: ts.ID})
 			}

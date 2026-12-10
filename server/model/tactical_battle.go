@@ -60,6 +60,10 @@ type TacticalShip struct {
 	Retreating               bool `json:"retreating,omitempty"`
 	Retreated                bool `json:"retreated,omitempty"`
 	RetreatDestinationStarID uint `json:"retreat_destination_star_id,omitempty"`
+	// RetreatToColony records that the queued destination was an owned
+	// colony rather than the previous-star fallback, so losing that colony
+	// before departure forces a new destination.
+	RetreatToColony bool `json:"retreat_to_colony,omitempty"`
 }
 
 // InCombat includes ships with a queued retreat until their departure.
@@ -71,7 +75,7 @@ func (ts *TacticalShip) InCombat() bool {
 // battle by consuming events in sequence order.
 type BattleEvent struct {
 	Seq  int    `json:"seq"`
-	Type string `json:"type"` // round_start | activation | move | fire | destroyed | retreating | retreated | finished
+	Type string `json:"type"` // round_start | activation | move | fire | destroyed | retreating | retreat_cancelled | retreated | finished
 
 	Round    int   `json:"round,omitempty"`
 	ShipID   uint  `json:"ship_id,omitempty"`

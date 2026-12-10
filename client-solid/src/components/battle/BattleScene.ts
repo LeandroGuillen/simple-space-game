@@ -431,6 +431,12 @@ export class BattleScene extends Phaser.Scene {
           0x9fb8ff,
           done,
         );
+      case 'retreat_cancelled':
+        return this.announce(
+          `${this.shipById(event.ship_id)?.name ?? 'Ship'} has nowhere to retreat`,
+          0xffb27a,
+          done,
+        );
       case 'retreated':
         return this.animateRetreat(event, done);
       case 'round_start':

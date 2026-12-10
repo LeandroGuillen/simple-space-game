@@ -233,6 +233,7 @@ func TestTacticalRetreatDestinationIsPrivate(t *testing.T) {
 		wire := marshalRetreatShip(t, view.ShipByID(shipID))
 		require.Equal(t, true, wire["retreating"])
 		require.NotContains(t, wire, "retreat_destination_star_id")
+		require.NotContains(t, wire, "retreat_to_colony")
 	}
 }
 

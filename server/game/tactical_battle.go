@@ -228,6 +228,9 @@ func (g *Game) seekLiveShip(b *TacticalBattle) {
 		}
 		ts := b.ShipByID(b.TurnOrder[b.TurnIndex])
 		if ts.InCombat() {
+			if ts.Retreating && !g.confirmTacticalRetreat(b, ts) {
+				b.AppendEvent(BattleEvent{Type: "retreat_cancelled", ShipID: ts.ID})
+			}
 			if ts.Retreating {
 				ts.Retreating = false
 				ts.Retreated = true
@@ -319,12 +322,9 @@ func (g *Game) ApplyBattleAction(battleID, playerID uint, action BattleAction) (
 	case "wait":
 		g.battleWait(battle)
 	case "retreat":
-		destination := g.tacticalRetreatDestination(battle, ship)
-		if destination == 0 {
+		if !g.queueTacticalRetreat(battle, ship) {
 			return view(), fmt.Errorf("cannot retreat: no other owned colony or previous star")
 		}
-		ship.RetreatDestinationStarID = destination
-		ship.Retreating = true
 		battle.AppendEvent(BattleEvent{Type: "retreating", ShipID: ship.ID})
 		g.advanceActivation(battle)
 	case "auto":
@@ -427,8 +427,7 @@ func (g *Game) fireTacticalShip(b *TacticalBattle, ship *TacticalShip, targetID 
 	}
 	if target.CurrentStructureHP <= 0 {
 		target.Destroyed = true
-		target.Retreating = false
-		target.RetreatDestinationStarID = 0
+		cancelTacticalRetreat(target)
 		b.AppendEvent(BattleEvent{Type: "destroyed", ShipID: target.ID})
 		g.checkTacticalBattleEnd(b)
 	}
@@ -536,8 +535,7 @@ func (g *Game) finishTacticalBattle(b *TacticalBattle, winnerOwnerID uint, draw 
 		}
 		// A fight can end before a queued ship reaches its next activation.
 		if ts.Retreating {
-			ts.Retreating = false
-			ts.RetreatDestinationStarID = 0
+			cancelTacticalRetreat(ts)
 		}
 		if ts.InCombat() {
 			if survivorsByFleet[ts.FleetID] == nil {

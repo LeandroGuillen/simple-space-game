@@ -66,6 +66,7 @@ export type ApiBattleEvent = {
     | 'fire'
     | 'destroyed'
     | 'retreating'
+    | 'retreat_cancelled'
     | 'retreated'
     | 'finished';
   round?: number;
