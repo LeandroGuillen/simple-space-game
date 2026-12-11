@@ -435,7 +435,7 @@ export function BattlePage() {
               <dd>+{hudShip()!.beam_attack_bonus}</dd>
               <dt>Defense</dt>
               <dd>{hudShip()!.beam_defense}</dd>
-              <dt>Max Speed</dt>
+              <dt>Combat speed</dt>
               <dd>{hudShip()!.combat_speed}</dd>
               <dt>Remaining</dt>
               <dd>{hudShip()!.moves_left}</dd>

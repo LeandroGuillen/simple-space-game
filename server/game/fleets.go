@@ -362,27 +362,21 @@ func (g *Game) fuelRangeLookup(player *Player) FuelRangeLookup {
 	return lookup
 }
 
-// FleetShipCombatSpeed returns combat squares per turn for a fleet ship (drive + race bonus).
-func (g *Game) FleetShipCombatSpeed(player *Player, ship FleetShip) (int64, bool) {
-	bonus := RaceCombatSpeedBonus(player)
-	if g != nil && g.Resources != nil && g.Resources.ShipPartsCollection != nil && ship.Drive != "" {
-		if drive, err := DriveFromName(ship.Drive, g.Resources.Drives); err == nil {
-			return drive.CombatSpeed + bonus, true
+// FleetShipCombatSpeed returns the combat squares per round a fleet ship gets
+// in a tactical battle, race bonus included. It builds the ship the same way
+// battle setup does and uses the same ShipCombatSpeed helper, so the value
+// always matches the battle (a Nuclear ship gets 1, not its raw catalog 0).
+// Legacy fleet ships without a known design but with a named drive use that
+// drive on the default battle hull.
+func (g *Game) FleetShipCombatSpeed(player *Player, fs FleetShip) int64 {
+	ship := materializeBattleShip(g, player, fs)
+	if _, found := g.findShipDesignForFleetShip(player, fs); !found && fs.Drive != "" &&
+		g != nil && g.Resources != nil && g.Resources.ShipPartsCollection != nil {
+		if drive, err := DriveFromName(fs.Drive, g.Resources.Drives); err == nil {
+			ship.Drive = drive
 		}
 	}
-	if ship.DesignName != "" {
-		if design, found := g.findShipDesignForFleetShip(player, ship); found {
-			return design.Drive.CombatSpeed + bonus, true
-		}
-		return bonus, bonus > 0
-	}
-	if drive, found := bestAvailableDrive(player, g.Resources); found {
-		return drive.CombatSpeed + bonus, true
-	}
-	if bonus > 0 {
-		return bonus, true
-	}
-	return 0, false
+	return ShipCombatSpeed(ship, RaceCombatSpeedBonus(player))
 }
 
 func (g *Game) fleetShipInterstellarSpeed(player *Player, ship FleetShip) (int64, bool) {

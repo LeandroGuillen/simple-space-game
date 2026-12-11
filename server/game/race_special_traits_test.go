@@ -32,8 +32,7 @@ func TestFleetShipCombatSpeedIncludesTransDimensionalBonus(t *testing.T) {
 	g := newGameWithRaceTraits(t, []string{"trans_dimensional"})
 	player := g.Players[0]
 
-	speed, ok := g.FleetShipCombatSpeed(player, model.FleetShip{Drive: "Fusion"})
-	require.True(t, ok)
+	speed := g.FleetShipCombatSpeed(player, model.FleetShip{Drive: "Fusion"})
 	assert.Equal(t, int64(3), speed) // Fusion combat speed 1 + race bonus 2
 }
 

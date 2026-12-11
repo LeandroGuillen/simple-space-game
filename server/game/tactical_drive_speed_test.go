@@ -122,3 +122,29 @@ func TestTacticalCombatSpeedWithoutDrive(t *testing.T) {
 		assert.Equal(t, 5, ts.CombatSpeed)
 	}
 }
+
+func TestFleetShipCombatSpeedMatchesTacticalBattle(t *testing.T) {
+	for _, trans := range []bool{false, true} {
+		g, star := newTacticalGame(t)
+		player := g.Players[0]
+		if trans {
+			def := raceTraitDefinitionsByID()["trans_dimensional"]
+			player.Race.TraitIDs = append(player.Race.TraitIDs, def.ID)
+			player.Race.Stats.CombatSpeedBonus += def.Stats.CombatSpeedBonus
+		}
+		drives := []string{"Nuclear", "Fusion", "Ion", "Interphased"}
+		designs := make([]ShipDesign, len(drives))
+		for i, name := range drives {
+			designs[i] = driveFrigateDesign(t, g, name)
+		}
+		ships := tacticalShipsForDesigns(t, g, star, player, designs)
+		for i, d := range designs {
+			got := g.FleetShipCombatSpeed(player, fleetShipFromDesign(d))
+			assert.Equal(t, int64(ships[i].CombatSpeed), got, "%s (trans=%v)", drives[i], trans)
+		}
+		// Nuclear's catalog combat_speed is 0, but battle floors it at 1.
+		bonus := RaceCombatSpeedBonus(player)
+		assert.Equal(t, 1+bonus, g.FleetShipCombatSpeed(player, fleetShipFromDesign(designs[0])))
+		assert.Equal(t, 1+bonus, g.FleetShipCombatSpeed(player, FleetShip{Drive: "Nuclear"}))
+	}
+}

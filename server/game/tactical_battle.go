@@ -91,7 +91,7 @@ func (g *Game) createTacticalBattle(starID uint, fleets []*Fleet) *TacticalBattl
 }
 
 func newTacticalShip(id uint, fleet *Fleet, shipIndex int, fs FleetShip, ship *Ship, raceBonus int64) *TacticalShip {
-	speed := int(TacticalCombatSpeed(ship.Drive, ship.HullSize) + raceBonus)
+	speed := int(ShipCombatSpeed(ship, raceBonus))
 	return &TacticalShip{
 		ID:                 id,
 		OwnerID:            fleet.Owner,
@@ -112,6 +112,13 @@ func newTacticalShip(id uint, fleet *Fleet, shipIndex int, fs FleetShip, ship *S
 		MissileEvasion:     ship.MissileEvasion,
 		ShipStatus:         ship.ShipStatus,
 	}
+}
+
+// ShipCombatSpeed is the single source of a ship's combat speed: the squares
+// per round from its drive (or hull) plus the owner's race bonus. Battle setup
+// and FleetShipCombatSpeed both use it.
+func ShipCombatSpeed(ship *Ship, raceBonus int64) int64 {
+	return TacticalCombatSpeed(ship.Drive, ship.HullSize) + raceBonus
 }
 
 // TacticalCombatSpeed returns the squares per round a ship's drive gives it in
